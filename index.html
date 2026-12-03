@@ -5855,6 +5855,116 @@ function baixarUnidadesFornecedores(D) {
   const P = D.P || {};
   baixarXlsx(`vendas-unidade-fornecedor-${P.desde || ''}-a-${P.vendasAte || P.ate || ''}.xlsx`, [grade, longa, sem]);
 }
+// ---- Comprado e não vendido: das compras do período que já tiveram tempo de girar, quanto ainda não vendeu ----
+function _linhasParado(D) {
+  return D.fornecedores.filter(x => x.comprado.valor > 0).map(x => {
+    const rec = x.recente?.valor || 0, aval = x.comprado.valor - rec, par = x.maduro?.parado || 0;
+    const pm = x.maduro?.pecas || 0, pv = x.maduro?.vendidas || 0;
+    return { id: x.id, nome: x.nome, insumo: x.insumo, comprado: x.comprado.valor, parado: par, pctParado: aval > 0 ? par / aval : null,
+      pecasNao: Math.max(0, pm - pv), pecasAval: pm, pecasVend: pv, giro: pm ? pv / pm : null, recente: rec };
+  }).sort((a, b) => b.parado - a.parado);
+}
+function paginaParado(D) {
+  const L = _linhasParado(D), P = D.P || {};
+  if (!L.length) return '<div class="panel">Nenhuma compra na Central no período.</div>';
+  const t = L.reduce((s, r) => ({ comprado: s.comprado + r.comprado, parado: s.parado + r.parado, pecasNao: s.pecasNao + r.pecasNao, pecasAval: s.pecasAval + r.pecasAval, pecasVend: s.pecasVend + r.pecasVend, recente: s.recente + r.recente }), { comprado: 0, parado: 0, pecasNao: 0, pecasAval: 0, pecasVend: 0, recente: 0 });
+  const pctT = t.comprado - t.recente > 0 ? t.parado / (t.comprado - t.recente) : 0, giroT = t.pecasAval ? t.pecasVend / t.pecasAval : 0;
+  const pc = v => v == null ? '—' : fmtPct(v * 100, 0);
+  const cor = v => v == null ? '' : (v >= .5 ? 'color:var(--danger, #a33)' : '');
+  const linha = r => `<tr><td><a href="#" data-forn-un-ir="${esc(r.id)}" onclick="return false" style="color:inherit">${esc(r.nome)}</a>${r.insumo ? ' <span style="color:var(--muted); font-size:11px">insumo</span>' : ''}</td>
+    <td class="num">${esc(fmtMoeda(r.comprado))}</td><td class="num"><strong>${r.parado ? esc(fmtMoeda(r.parado)) : '—'}</strong></td><td class="num" style="${cor(r.pctParado)}">${pc(r.pctParado)}</td>
+    <td class="num">${fmtNum(r.pecasNao)}</td><td class="num">${fmtNum(r.pecasAval)}</td><td class="num">${fmtNum(r.pecasVend)}</td><td class="num">${pc(r.giro)}</td><td class="num">${r.recente ? esc(fmtMoeda(r.recente)) : '—'}</td></tr>`;
+  return `<div class="panel">
+    <div style="display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:center">
+      <div><h3 style="margin:0">Comprado e não vendido</h3>
+        <div class="sub" style="font-size:12.5px; max-width:none; margin:4px 0 0">Compras na Central de ${esc(_cliData(P.desde))} a ${esc(_cliData(P.ate))}, a preço da Central. "Não vendido" é o custo das peças compradas até ${esc(_cliData(P.corteRecente))} que ainda não venderam nas lojas; o que foi comprado depois fica à parte, porque ainda não deu tempo de girar.</div></div>
+      <button type="button" class="secondary" id="forn_par_baixar">Baixar planilha</button>
+    </div>
+    <div class="grid" style="margin:12px 0">
+      <div class="kpi"><div class="label">Comprado</div><div class="value">${esc(fmtMoeda(t.comprado))}</div></div>
+      <div class="kpi"><div class="label">Comprado e não vendido</div><div class="value">${esc(fmtMoeda(t.parado))}</div><div class="hint">${pc(pctT)} do que já teve tempo de girar</div></div>
+      <div class="kpi"><div class="label">Peças paradas</div><div class="value">${fmtNum(t.pecasNao)}</div><div class="hint">giro de ${pc(giroT)}</div></div>
+      <div class="kpi"><div class="label">Compra recente</div><div class="value">${esc(fmtMoeda(t.recente))}</div><div class="hint">após ${esc(_cliData(P.corteRecente))}</div></div>
+    </div>
+    <div style="overflow-x:auto"><table class="no-tools forn-tab"><thead><tr><th>Fornecedor</th><th class="num">Comprado</th><th class="num">Comprado e não vendido</th><th class="num" title="Não vendido ÷ compras que já tiveram tempo de girar">% parado</th><th class="num">Peças não vendidas</th><th class="num">Peças compradas até ${esc(_cliData(P.corteRecente))}</th><th class="num">Peças vendidas</th><th class="num">Giro</th><th class="num">Compra recente</th></tr></thead>
+    <tbody>${L.map(linha).join('')}
+    <tr style="border-top:2px solid var(--line)"><td><strong>Total</strong></td><td class="num"><strong>${esc(fmtMoeda(t.comprado))}</strong></td><td class="num"><strong>${esc(fmtMoeda(t.parado))}</strong></td><td class="num"><strong>${pc(pctT)}</strong></td><td class="num"><strong>${fmtNum(t.pecasNao)}</strong></td><td class="num"><strong>${fmtNum(t.pecasAval)}</strong></td><td class="num"><strong>${fmtNum(t.pecasVend)}</strong></td><td class="num"><strong>${pc(giroT)}</strong></td><td class="num"><strong>${esc(fmtMoeda(t.recente))}</strong></td></tr></tbody></table></div>
+    <div class="sub" style="font-size:12px; max-width:none; margin-top:8px">Só as lojas cadastradas no painel. Parte do "não vendido" pode estar em vitrine, em trânsito ou ter sido perdida.</div>
+  </div>`;
+}
+function baixarParado(D) {
+  const L = _linhasParado(D), P = D.P || {}, r2 = v => Math.round(v * 100) / 100;
+  baixarXlsx(`comprado-nao-vendido-${P.desde}-a-${P.ate}.xlsx`, [{ nome: 'Comprado e não vendido',
+    colunas: [{ titulo: 'Fornecedor' }, { titulo: 'Comprado', tipo: 'moeda' }, { titulo: 'Comprado e não vendido', tipo: 'moeda' }, { titulo: '% parado', tipo: 'numero' }, { titulo: 'Peças não vendidas', tipo: 'numero' }, { titulo: 'Peças compradas até ' + _cliData(P.corteRecente), tipo: 'numero' }, { titulo: 'Peças vendidas', tipo: 'numero' }, { titulo: 'Giro %', tipo: 'numero' }, { titulo: 'Compra recente', tipo: 'moeda' }],
+    linhas: L.map(r => [r.nome + (r.insumo ? ' (insumo)' : ''), r2(r.comprado), r2(r.parado), r.pctParado == null ? '' : r2(r.pctParado * 100), r.pecasNao, r.pecasAval, r.pecasVend, r.giro == null ? '' : r2(r.giro * 100), r2(r.recente)]) }]);
+}
+
+// ---- Histórico por ano: quanto cada fornecedor vendeu aos franqueados pela Central, ano a ano (desde o início da Central) ----
+let _fornHist = null, _fornHistCarregando = false;
+const HIST_INICIO = '2024-03-01';
+function paginaHistorico() {
+  if (!_fornHist) return `<div class="panel"><h3 style="margin:0">Histórico por ano</h3>
+    <p class="sub" style="max-width:none">Quanto cada fornecedor vendeu aos franqueados pela Central em cada ano, desde março de 2024 (início da Central). Conta todos os franqueados, inclusive os que não estão no painel, a preço da Central e sem cancelados. A primeira leitura leva cerca de 1 minuto.</p>
+    <button type="button" id="forn_hist_carregar" ${_fornHistCarregando ? 'disabled' : ''}>${_fornHistCarregando ? 'Carregando…' : 'Carregar histórico'}</button> <span id="forn_hist_st" class="sub"></span></div>`;
+  const { anos, linhas, totais } = _fornHist;
+  const ult = anos[anos.length - 1], pen = anos[anos.length - 2];
+  const varia = r => { const a = r.v[pen] || 0, b = r.v[ult] || 0; if (!a) return b ? (Object.values(r.v).some(x => x) && anos.slice(0, -2).some(y => r.v[y]) ? 'voltou' : 'novo') : '—'; if (!b) return 'parou'; const x = (b / a - 1) * 100; return (x > 0 ? '+' : '') + fmtNum(Math.round(x)) + '%'; };
+  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
+  const rot = a => a === '2024' ? '2024 (mar–dez)' : (a === hoje.slice(0, 4) ? `${a} (até ${_cliData(hoje)})` : a);
+  return `<div class="panel">
+    <div style="display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:center">
+      <div><h3 style="margin:0">Histórico por ano</h3><div class="sub" style="font-size:12.5px; max-width:none; margin:4px 0 0">Vendas dos fornecedores aos franqueados pela Central. Todos os franqueados, a preço da Central, sem cancelados.</div></div>
+      <div><button type="button" class="secondary" id="forn_hist_carregar">Atualizar</button> <button type="button" class="secondary" id="forn_hist_baixar">Baixar planilha</button> <span id="forn_hist_st" class="sub"></span></div>
+    </div>
+    <div class="grid" style="margin:12px 0">${anos.map(a => `<div class="kpi"><div class="label">${esc(rot(a))}</div><div class="value">${esc(fmtMoeda(totais[a].valor))}</div><div class="hint">${fmtNum(totais[a].pedidos)} pedidos</div></div>`).join('')}</div>
+    <div style="overflow-x:auto"><table class="no-tools forn-tab"><thead><tr><th>Fornecedor</th>${anos.map(a => `<th class="num">${esc(rot(a))}</th>`).join('')}<th class="num">Total</th><th class="num">${esc(ult)} × ${esc(pen)}</th></tr></thead>
+    <tbody>${linhas.map(r => `<tr><td>${esc(r.nome)}</td>${anos.map(a => `<td class="num">${r.v[a] ? esc(fmtMoeda(r.v[a])) : '—'}</td>`).join('')}<td class="num"><strong>${esc(fmtMoeda(r.total))}</strong></td><td class="num">${esc(varia(r))}</td></tr>`).join('')}
+    <tr style="border-top:2px solid var(--line)"><td><strong>Total</strong></td>${anos.map(a => `<td class="num"><strong>${esc(fmtMoeda(totais[a].valor))}</strong></td>`).join('')}<td class="num"><strong>${esc(fmtMoeda(anos.reduce((t, a) => t + totais[a].valor, 0)))}</strong></td><td class="num"><strong>${totais[pen].valor ? (totais[ult].valor >= totais[pen].valor ? '+' : '') + fmtNum(Math.round((totais[ult].valor / totais[pen].valor - 1) * 100)) + '%' : '—'}</strong></td></tr></tbody></table></div>
+  </div>`;
+}
+async function carregarHistoricoCompras() {
+  if (_fornHistCarregando) return;
+  _fornHistCarregando = true;
+  const st = () => $('forn_hist_st'), btn = $('forn_hist_carregar'); if (btn) btn.disabled = true;
+  try {
+    const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10), pad = n => String(n).padStart(2, '0');
+    const meses = [];
+    for (let y = +HIST_INICIO.slice(0, 4), m = +HIST_INICIO.slice(5, 7); `${y}-${pad(m)}-01` <= hoje; m === 12 ? (y++, m = 1) : m++) {
+      const fim = `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+      meses.push([`${y}-${pad(m)}-01`, fim > hoje ? hoje : fim]);
+    }
+    const F = new Map(), totais = {};
+    let feitos = 0, falhas = 0;
+    for (let i = 0; i < meses.length; i += 3) {
+      await Promise.all(meses.slice(i, i + 3).map(async ([de, ate]) => {
+        let r = null;
+        for (let k = 0; k < 3 && !r; k++) { try { const x = await chamarEdge({ modulo: 'fornecedores', acao: 'comprasHistorico', desde: de, ate }, EDGE_COMPRAS_URL); if (!x.pendentes || k === 2) r = x; } catch (e) { if (k === 2) falhas++; } }
+        if (!r) return;
+        const a = de.slice(0, 4); totais[a] = totais[a] || { valor: 0, pedidos: 0 }; totais[a].pedidos += r.pedidos || 0;
+        for (const f of r.fornecedores) {
+          const x = F.get(f.id) ?? { id: f.id, nome: f.nome, v: {} }; x.nome = f.nome; F.set(f.id, x);
+          x.v[a] = (x.v[a] || 0) + f.valor; totais[a].valor += f.valor;
+        }
+      }));
+      feitos = Math.min(meses.length, i + 3);
+      if (st()) st().textContent = `Lendo a Central… ${feitos}/${meses.length} meses`;
+    }
+    const anos = Object.keys(totais).sort();
+    const linhas = [...F.values()].map(x => ({ ...x, total: Object.values(x.v).reduce((t, v) => t + v, 0) })).sort((a, b) => b.total - a.total);
+    _fornHist = { anos, linhas, totais, falhas };
+  } catch (e) { if (st()) st().textContent = 'Erro: ' + e.message; }
+  finally { _fornHistCarregando = false; }
+  if (_fornAba === 'historico') renderFornecedores();
+  if (_fornHist?.falhas && st()) st().textContent = `${_fornHist.falhas} mês(es) não carregaram — clique em Atualizar.`;
+}
+function baixarHistorico() {
+  if (!_fornHist) return;
+  const { anos, linhas, totais } = _fornHist, r2 = v => Math.round(v * 100) / 100;
+  baixarXlsx('historico-fornecedores-central.xlsx', [
+    { nome: 'Por fornecedor', colunas: [{ titulo: 'Fornecedor' }, ...anos.map(a => ({ titulo: a, tipo: 'moeda' })), { titulo: 'Total', tipo: 'moeda' }], linhas: linhas.map(r => [r.nome, ...anos.map(a => r2(r.v[a] || 0)), r2(r.total)]) },
+    { nome: 'Por ano', colunas: [{ titulo: 'Ano' }, { titulo: 'Faturamento', tipo: 'moeda' }, { titulo: 'Pedidos', tipo: 'numero' }], linhas: anos.map(a => [a, r2(totais[a].valor), totais[a].pedidos]) },
+  ]);
+}
 function renderFornecedores() {
   const D = _fornDados, box = $('resultado-fornecedores'); if (!D) return;
   const P = D.P, dt = d => d ? _cliData(d) : '—';
@@ -5864,6 +5974,8 @@ function renderFornecedores() {
       <button type="button" role="tab" aria-selected="${_fornAba === 'geral'}" data-forn-aba="geral">Visão geral</button>
       <button type="button" role="tab" aria-selected="${_fornAba === 'fornecedor'}" data-forn-aba="fornecedor">Por fornecedor</button>
       <button type="button" role="tab" aria-selected="${_fornAba === 'unidade'}" data-forn-aba="unidade">Por unidade</button>
+      <button type="button" role="tab" aria-selected="${_fornAba === 'parado'}" data-forn-aba="parado">Comprado e não vendido</button>
+      <button type="button" role="tab" aria-selected="${_fornAba === 'historico'}" data-forn-aba="historico">Histórico por ano</button>
       ${_fornAba === 'fornecedor' ? `<select id="forn_sel" aria-label="Fornecedor">${porCompra.map(x => `<option value="${esc(x.id)}" ${x.id === _fornSel ? 'selected' : ''}>${esc(x.nome || x.id)}${x.insumo ? ' (insumo)' : ''}</option>`).join('')}</select>` : ''}
     </div>`;
   const ligar = () => {
@@ -5877,6 +5989,20 @@ function renderFornecedores() {
   if (_fornAba === 'fornecedor' && _fornSel) {
     box.innerHTML = abas + paginaFornecedor(D.fornecedores.find(x => x.id === _fornSel));
     ligar(); return;
+  }
+  if (_fornAba === 'parado') {
+    box.innerHTML = abas + paginaParado(D);
+    ligar();
+    $('forn_par_baixar')?.addEventListener('click', () => baixarParado(D));
+    box.querySelectorAll('[data-forn-un-ir]').forEach(b => b.addEventListener('click', () => { _fornAba = 'fornecedor'; _fornSel = b.dataset.fornUnIr; renderFornecedores(); }));
+    return;
+  }
+  if (_fornAba === 'historico') {
+    box.innerHTML = abas + paginaHistorico();
+    ligar();
+    $('forn_hist_carregar')?.addEventListener('click', carregarHistoricoCompras);
+    $('forn_hist_baixar')?.addEventListener('click', baixarHistorico);
+    return;
   }
   if (_fornAba === 'unidade') {
     box.innerHTML = abas + paginaUnidades(D);
