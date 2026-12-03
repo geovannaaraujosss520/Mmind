@@ -365,6 +365,27 @@ async function moduloFornecedores(body: any, a: Acesso) {
     return { ok: true, pacote: atual };
   }
 
+  // Histórico de compras na Central por fornecedor (qualquer ano), um trecho de até 31 dias por chamada.
+  // Conta todos os franqueados, inclusive os que não estão no painel. Só equipe/admin (módulo já exige equipe).
+  if (acao === 'comprasHistorico') {
+    if (desde < '2015-01-01') throw new Error('Data inicial muito antiga.');
+    if ((Date.parse(ate) - Date.parse(desde)) / 86400_000 > 31) throw new Error('Peça no máximo 31 dias por vez.');
+    const base: any = await centralIntervalo(desde, ate, 100000);
+    const forn = new Map<string, any>();
+    let pedidos = 0, cancelados = 0;
+    for (const p of base.lista) {
+      const t = Date.parse(String(p.dataCriacao ?? '')); if (!Number.isFinite(t)) continue;
+      const dia = diaBR(new Date(t).toISOString());
+      if (dia < desde || dia > ate) continue;
+      if (ehCancelado(p)) { cancelados++; continue; }
+      const fid = String(p.fornecedor?.id ?? ''); if (!fid) continue;
+      const f = forn.get(fid) ?? { id: fid, nome: p.fornecedor?.nome ?? fid, pedidos: 0, valor: 0, pecas: 0 };
+      forn.set(fid, f); f.pedidos++; pedidos++;
+      for (const i of p.itensPedido ?? []) { const q = Number(i.quantidadeProdutos ?? 0); f.valor += q * Number(i.valorUnitario ?? 0); f.pecas += q; }
+    }
+    return { desde, ate, pedidos, cancelados, pendentes: base.pendentes ?? 0, erro: base.erro, fornecedores: [...forn.values()].map((f) => ({ ...f, valor: r2(f.valor) })) };
+  }
+
   if (acao === 'compras') {
     const diasAtras = Math.ceil((Date.now() - Date.parse(desde + 'T12:00:00Z')) / 86400_000) + 1;
     if (diasAtras > 400) throw new Error('A análise vai até 13 meses atrás. Escolha uma data inicial mais recente.');
