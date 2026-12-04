@@ -284,3 +284,10 @@ Link "Demonstração" no canto do usuário (só administrador). Escolhe uma loja
 ### Fornecedores — abas "Comprado e não vendido" e "Histórico por ano" (03/12/2026)
 - **Comprado e não vendido**: por fornecedor, comprado no período, custo das peças compradas até o corte (60 dias atrás) que ainda não venderam, % parado, peças, giro e compra recente (fora da conta). Total da rede e planilha para baixar.
 - **Histórico por ano**: ação `comprasHistorico` (até 31 dias por chamada, desde 2015) lida mês a mês desde mar/2024; valor por fornecedor em cada ano, total, variação do último ano sobre o anterior e planilha. Todos os franqueados, a preço da Central, sem cancelados.
+
+### Compras para segurar (04/12/2026)
+- **Rede → Compras para segurar** (admin/equipe) e aviso no Início: pedidos da Central dos últimos 45 dias ainda não entregues + aprovados no Insight não enviados, com itens que não saem.
+- Motivos: *parado na loja* (a loja já comprou o item, vendeu < 40% e tem 3+ parados), *sem saída na rede* (6+ compradas pela rede, 0 vendidas), *giro baixo na rede* (< 35%). Produto sem histórico não é julgado. "Dá para segurar" = situação na Central antes de produção/separação.
+- Base: `painel_cache.giro_itens_rede`, salva pela tela Fornecedores quando a análise cobre a rede toda e 4+ meses (fornecedores com menos de 60% da venda ligada por item ficam de fora). Ações `salvarGiroItens` e `comprasEmRisco` (equipe).
+- No envio à Central, aviso não bloqueante com os itens de baixo giro (`avisosGiro`).
+- "Orientado" fica marcado no navegador de quem marcou.
