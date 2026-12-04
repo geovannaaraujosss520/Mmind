@@ -309,6 +309,30 @@ async function centralIntervalo(de: string, ate: string, orcamentoMs = 90000) {
 // =====================================================================
 const CHAVE_FRETE = 'frete_fornecedores', CHAVE_INSUMO = 'fornecedores_insumo', CHAVE_PACOTE = 'pacote_itens_central';
 const CHAVE_MARCAS_PLANILHA = 'marcas_planilha';
+// ---- Compras para segurar: item que a loja está pedindo e que não sai (na rede ou na própria loja) ----
+// Base: giro por item salvo pela tela Fornecedores (análise da rede inteira), em painel_cache 'giro_itens_rede':
+//   { geradoEm, desde, ate, itens: { codNorm: [descricao, fornecedor, pecasRede, vendidasRede, { loja: [comprou, vendeu] }] } }
+const CHAVE_GIRO_ITENS = 'giro_itens_rede';
+// situações da Central em que o pedido ainda não foi produzido/separado: dá para conversar e segurar
+const SEGURAVEIS = new Set(['novo', 'aguardando_fornecedor__-_urgente', 'aguardando_franqueado', 'aguardando_franqueado_-_urgente', 'aguardando_pagamento', 'pedido_recebido_pelo_fornecedor']);
+let _giroItens: { quando: number; dados: any } | null = null;
+async function lerGiroItens() {
+  if (_giroItens && Date.now() - _giroItens.quando < 10 * 60000) return _giroItens.dados;
+  const { data } = await sb().from('painel_cache').select('dados').eq('chave', CHAVE_GIRO_ITENS).maybeSingle();
+  _giroItens = { quando: Date.now(), dados: data?.dados ?? null };
+  return _giroItens.dados;
+}
+// Motivo para segurar um item (ou null): sem saída na rede, giro baixo na rede, ou ainda parado na própria loja.
+function motivoSegurar(base: any, loja: string, codigo: unknown) {
+  const it = base?.itens?.[codNorm(codigo)]; if (!it) return null; // produto novo: sem histórico, não julga
+  const [, , pr, vr, porLoja] = it;
+  const L = porLoja?.[loja], lc = L?.[0] ?? 0, lv = L?.[1] ?? 0, sobraLoja = lc - lv;
+  const giro = pr ? vr / pr : null;
+  if (lc >= 3 && sobraLoja >= 3 && lv / lc < 0.4) return { tipo: 'loja', texto: `a loja comprou ${lc} e vendeu ${lv}: ainda tem ${sobraLoja} parados`, giroRede: giro, lojaComprou: lc, lojaVendeu: lv };
+  if (pr >= 6 && vr === 0) return { tipo: 'semSaida', texto: `sem saída na rede: ${pr} peças compradas e nenhuma vendida`, giroRede: 0, lojaComprou: lc, lojaVendeu: lv };
+  if (pr >= 10 && giro != null && giro < 0.35) return { tipo: 'giroBaixo', texto: `giro baixo na rede: vendeu ${Math.round(giro * 100)}% das ${pr} peças compradas`, giroRede: giro, lojaComprou: lc, lojaVendeu: lv };
+  return null;
+}
 async function moduloFornecedores(body: any, a: Acesso) {
   const acao = String(body.acao ?? '');
   const isoOk = (x: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(x ?? ''));
@@ -456,6 +480,50 @@ async function moduloFornecedores(body: any, a: Acesso) {
   // busca no cadastro só o que ainda não está guardado, em lotes de 50, com limite de tempo.
   // Planilha de produtos da franqueadora (exportação da VarejOnline): código -> MARCA, para ligar a venda das lojas ao fornecedor.
   // Guardada para a rede: { m: [marcas], k: { codigo: indice da marca }, total, arquivo }.
+  if (acao === 'salvarGiroItens') {
+    if (!body.base || typeof body.base !== 'object' || !body.base.itens) throw new Error('Base de giro vazia.');
+    const n = Object.keys(body.base.itens).length; if (n > 100_000) throw new Error('Base grande demais.');
+    const dados = { geradoEm: new Date().toISOString(), desde: String(body.base.desde ?? ''), ate: String(body.base.ate ?? ''), itens: body.base.itens };
+    const r = await sb().from('painel_cache').upsert({ chave: CHAVE_GIRO_ITENS, dados, atualizado_em: dados.geradoEm }, { onConflict: 'chave' });
+    if (r.error) throw new Error(r.error.message);
+    _giroItens = { quando: Date.now(), dados };
+    return { ok: true, itens: n, geradoEm: dados.geradoEm };
+  }
+  // Pedidos em andamento (Central e aprovados no Insight) com itens que não saem: para a franqueadora orientar e segurar.
+  if (acao === 'comprasEmRisco') {
+    const base = await lerGiroItens();
+    if (!base) return { semBase: true, pedidos: [] };
+    const dias = Math.max(7, Math.min(60, Number(body.dias) || 45));
+    const central = await buscarPedidosCentral(dias);
+    const tokens = await getLojasTokens();
+    const nomePainel = new Map(Object.keys(tokens).map((n) => [normLoja(n), n]));
+    const pedidos: any[] = [];
+    const avaliar = (loja: string, itens: any[]) => {
+      const out: any[] = [];
+      for (const i of itens) {
+        const m = motivoSegurar(base, loja, i.codigo); if (!m) continue;
+        out.push({ codigo: String(i.codigo ?? ''), descricao: i.descricao ?? base.itens[codNorm(i.codigo)]?.[0] ?? '', qtd: i.qtd, valor: r2(i.qtd * i.preco), ...m });
+      }
+      return out;
+    };
+    for (const p of central.lista) {
+      if (ehFinal(p)) continue;
+      const loja = nomePainel.get(lojaDoPedido(p)); if (!loja) continue;
+      const st = String(p.situacao?.status ?? '');
+      const itens = avaliar(loja, (p.itensPedido ?? []).map((i: any) => ({ codigo: i.codigo, descricao: i.descricaoProduto, qtd: Number(i.quantidadeProdutos ?? 0), preco: Number(i.valorUnitario ?? 0) })));
+      if (!itens.length) continue;
+      pedidos.push({ origem: 'central', pedido: String(p.codigo ?? p._id ?? ''), loja, fornecedor: p.fornecedor?.nome ?? '', data: p.dataCriacao ? diaBR(String(p.dataCriacao)) : '', situacao: p.situacao?.descricao ?? st, daPraSegurar: SEGURAVEIS.has(st), itens, valorRisco: r2(itens.reduce((t, x) => t + x.valor, 0)) });
+    }
+    const { data: aprov } = await sb().from('pedidos_sugeridos').select('id, loja, fornecedor_nome, itens, criado_em').eq('status', 'aprovado');
+    for (const pa of aprov ?? []) {
+      const itens = avaliar(pa.loja, (pa.itens ?? []).map((i: any) => ({ codigo: i.codigo, descricao: i.descricao, qtd: Number(i.qtd ?? 0), preco: Number(i.preco ?? 0) })));
+      if (!itens.length) continue;
+      pedidos.push({ origem: 'insight', pedido: `Insight ${String(pa.id).slice(0, 8)}`, loja: pa.loja, fornecedor: pa.fornecedor_nome ?? '', data: pa.criado_em ? diaBR(String(pa.criado_em)) : '', situacao: 'aprovado no Insight, ainda não enviado à Central', daPraSegurar: true, itens, valorRisco: r2(itens.reduce((t, x) => t + x.valor, 0)) });
+    }
+    pedidos.sort((a, b) => Number(b.daPraSegurar) - Number(a.daPraSegurar) || b.valorRisco - a.valorRisco);
+    return { geradoEm: base.geradoEm, desde: base.desde, ate: base.ate, dias, centralIncompleta: !!(central.falhas || central.pendentes), pedidos };
+  }
+
   if (acao === 'marcasPlanilha') {
     const { data, error } = await sb().from('painel_cache').select('dados, atualizado_em').eq('chave', CHAVE_MARCAS_PLANILHA).maybeSingle();
     if (error) throw new Error('Rode antes o SQL 20261117000001_painel_cache.sql no Supabase.');
@@ -1301,7 +1369,10 @@ async function montarEnvio(pedido: any) {
     });
   }
   if (!franqueado) problemas.push('ID da unidade na Central nao encontrado (a loja nao tem pedidos na Central nos ultimos 180 dias).');
-  return { franqueado, ultimasCondicoes: ult, itens, problemas, bloqueados };
+  // aviso (não bloqueia): itens que não saem na rede ou que ainda estão parados nesta loja
+  const baseGiro = await lerGiroItens().catch(() => null);
+  const avisosGiro = baseGiro ? (pedido.itens ?? []).map((it: any) => { const m = motivoSegurar(baseGiro, pedido.loja, it.codigo); return m ? { codigo: it.codigo, descricao: it.descricao ?? '', qtd: it.qtd, texto: m.texto } : null; }).filter(Boolean) : [];
+  return { franqueado, ultimasCondicoes: ult, itens, problemas, bloqueados, avisosGiro };
 }
 
 // Aprovacao e acompanhamento. Tabela: pedidos_sugeridos (SQL no README da entrega).
@@ -1382,7 +1453,7 @@ async function moduloPedidoSugerido(apiBase: string, lojasTokens: Record<string,
         ultimoPedidoComFornecedor: u ? { tipoFrete: u.tipoFrete, formaPagamento: u.formaPagamento, quando: u.quando } : null,
         itens: env.itens.map((i: any) => ({ codigo: i.payload.codigo, descricao: i.payload.descricaoProduto, variacao: i.variacaoRotulo ?? i.payload.variacao?.descricao ?? '', qtd: i.payload.quantidadeProdutos, precoAprovado: i.precoAprovado, precoAtual: i.precoAtual, ultimaCompra: i.ultimaCompra })),
         valorAtual: r2(env.itens.reduce((t: number, i: any) => t + i.payload.quantidadeProdutos * i.payload.valorUnitario, 0)),
-        problemas: env.problemas, bloqueados: env.bloqueados,
+        problemas: env.problemas, bloqueados: env.bloqueados, avisosGiro: env.avisosGiro,
       };
     }
 

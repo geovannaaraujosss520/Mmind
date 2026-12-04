@@ -638,6 +638,7 @@
     <div class="nav-menu">
       <div class="nav-item" data-view="benchmark"><span class="dot"></span> Benchmark entre lojas</div>
       <div class="nav-item" data-view="fornecedores"><span class="dot"></span> Fornecedores</div>
+      <div class="nav-item" data-view="segurar"><span class="dot"></span> Compras para segurar</div>
     </div>
   </div>
   <div class="nav-grupo" data-grupo="admin">
@@ -671,6 +672,7 @@
       <button class="secondary acoes-dia-bt" id="ini_acoes_dia" hidden>Ações do dia <span id="ini_acoes_dia_n"></span></button>
       <span class="status" id="ini_status"></span>
     </div>
+    <div id="ini_segurar"></div>
     <div id="ini_erro"></div>
     <div id="ini_conteudo"></div>
   </div>
@@ -999,6 +1001,19 @@
     <div id="resultado-fornecedores"></div>
   </div>
 
+  <div class="view" id="view-segurar">
+    <header class="view-header">
+      <h1>Compras para segurar</h1>
+      <div class="sub">Pedidos em andamento com itens que não saem — na rede ou na própria loja. Para orientar o franqueado e, se der, segurar a compra.</div>
+      <details class="como-funciona"><summary>Como funciona</summary><div>Olha os pedidos da Central dos últimos 45 dias que ainda não foram entregues e os aprovados no Insight que ainda não foram enviados. Cada item é comparado com o histórico de giro da rede (da última análise completa da tela Fornecedores): <b>parado na loja</b> — a loja já comprou o item, vendeu menos de 40% e ainda tem 3 ou mais peças; <b>sem saída na rede</b> — 6 ou mais peças compradas pela rede e nenhuma vendida; <b>giro baixo na rede</b> — a rede vendeu menos de 35% do que comprou. Produto novo, sem histórico, não é julgado. "Dá para segurar" são os pedidos que o fornecedor ainda não começou a produzir ou separar.</div></details>
+    </header>
+    <div class="panel">
+      <div class="actions" style="margin:0"><button id="seg_carregar">Verificar pedidos</button> <label style="display:inline-flex; gap:6px; align-items:center; width:auto; margin:0 0 0 12px"><input type="checkbox" id="seg_so" checked style="width:auto"> só os que dá para segurar</label></div>
+      <div id="seg_status" class="sub" style="max-width:none; margin-top:8px"></div>
+    </div>
+    <div id="seg_resultado"></div>
+  </div>
+
   <div class="view" id="view-benchmark">
     <header class="view-header">
       <h1>Comparativo entre lojas</h1>
@@ -1191,6 +1206,7 @@ async function carregarInicio(forcar = false) {
     if (ultimo && !_inicioDados) { _inicioDados = ultimo.data; desenharInicio(); st.textContent = `Mostrando ${new Date(ultimo.t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · atualizando…`; }
     const d = await chamarEdge(forcar ? { modulo: 'painel', recalcular: true } : { modulo: 'painel' }, EDGE_COMPRAS_URL);
     _inicioDados = d; _inicioFresco = true; guardarUltimo('inicio', { papel: _papelAtual }, d);
+    avisoComprasSegurar();
     const hhmm = (t) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const minutos = d.calculadoEm ? (Date.now() - Date.parse(d.calculadoEm)) / 60000 : 0;
     st.textContent = minutos > 2
@@ -4927,6 +4943,7 @@ async function abrirEnvio(id, ped) {
   box.innerHTML = `
     <div style="font-size:14px; font-weight:650; color:var(--accent-deep); margin-bottom:4px">Enviar pedido para a Central — ${esc(o.fornecedor || '')} · ${esc(o.loja)}</div>
     ${!o.habilitado ? `<div class="err" style="margin:8px 0">O envio está <strong>desligado</strong> no servidor. Para liberar, crie o secret <code>CENTRAL_ENVIO_HABILITADO</code> = <code>true</code> no Supabase. Você pode conferir tudo abaixo mesmo assim.</div>` : ''}
+    ${(o.avisosGiro || []).length ? `<div class="panel" style="margin:8px 0; border-left:4px solid #b7791f; padding:10px 12px"><strong>Atenção — ${o.avisosGiro.length === 1 ? 'este item gira pouco' : 'estes itens giram pouco'}:</strong><br>${o.avisosGiro.map(a => `${esc(a.codigo)} ${esc(a.descricao)} (${fmtNum(a.qtd)}): ${esc(a.texto)}`).join('<br>')}<div style="font-size:12px; color:var(--muted); margin-top:4px">Não bloqueia o envio. Vale rever a quantidade ou retirar o item antes de enviar.</div></div>` : ''}
     ${pend.length ? `<div class="err" style="margin:8px 0"><strong>Pendências — o envio fica bloqueado até resolver:</strong><br>${pend.map(esc).join('<br>')}${(o.bloqueados || []).length && o.status === 'aprovado' && (o.bloqueados.length < (o.itens.length + o.bloqueados.length)) ? `<div style="margin-top:8px"><button type="button" class="secondary" data-env-retirar>Retirar ${o.bloqueados.length === 1 ? 'este item' : 'estes ' + o.bloqueados.length + ' itens'} e enviar o resto</button> <span style="font-size:11.5px; color:var(--muted)">Lance ${o.bloqueados.length === 1 ? 'o item' : 'os itens'} à parte direto na Central, se ainda quiser.</span></div>` : ''}</div>` : ''}
     ${o.erroOpcoes ? `<div class="err" style="margin:8px 0; border-color:var(--warn); color:var(--warn); background:var(--warn-tint)">Não consegui ler as opções de frete/pagamento (${esc(o.erroOpcoes)}). Informe os IDs manualmente.</div>` : ''}
     ${mudouPreco.length ? `<div class="err" style="margin:8px 0; border-color:var(--warn); color:var(--warn); background:var(--warn-tint)">${mudouPreco.length} item(ns) com preço diferente do aprovado — o envio usa o preço mais recente da Central.</div>` : ''}
@@ -5401,6 +5418,7 @@ async function rodarFornecedores() {
     _fornPacote = fr.pacote || {};
     _fornBruto = { compras, vendas, frete: fr.frete || {}, insumo: new Set(fr.insumo || []), P: { desde, ate, vendasAte: fimV, corteRecente: corte, filtroLojas: filtro ? nomes : null }, recentes };
     _fornDados = montarFornecedores(_fornBruto.compras, _fornBruto.vendas, _fornBruto.frete, _fornBruto.insumo, _fornBruto.P, _fornBruto.recentes);
+    salvarGiroItens(_fornDados);
     _fornAberto = null;
     renderFornecedores();
     st.textContent = `Atualizado às ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
@@ -5965,6 +5983,84 @@ function baixarHistorico() {
     { nome: 'Por ano', colunas: [{ titulo: 'Ano' }, { titulo: 'Faturamento', tipo: 'moeda' }, { titulo: 'Pedidos', tipo: 'numero' }], linhas: anos.map(a => [a, r2(totais[a].valor), totais[a].pedidos]) },
   ]);
 }
+// ---- Compras para segurar ----
+let _segDados = null;
+async function carregarSegurar(silencioso = false) {
+  const st = $('seg_status');
+  if (!silencioso && st) st.textContent = 'Lendo os pedidos da Central…';
+  try {
+    _segDados = await chamarEdge({ modulo: 'fornecedores', acao: 'comprasEmRisco', dias: 45 }, EDGE_COMPRAS_URL);
+    if (!silencioso) desenharSegurar();
+  } catch (e) { if (!silencioso && st) st.textContent = 'Erro: ' + e.message; }
+  return _segDados;
+}
+function _segOrientado(chave, v) {
+  try { const o = JSON.parse(localStorage.getItem('sss_segurar_ok') || '{}'); if (v === undefined) return !!o[chave]; if (v) o[chave] = new Date().toISOString().slice(0, 10); else delete o[chave]; localStorage.setItem('sss_segurar_ok', JSON.stringify(o)); } catch { return false; }
+}
+function desenharSegurar() {
+  const D = _segDados, st = $('seg_status'), box = $('seg_resultado'); if (!D || !box) return;
+  if (D.semBase) { st.textContent = ''; box.innerHTML = `<div class="panel">Ainda não há histórico de giro por item. Rode uma análise em <b>Rede → Fornecedores</b> com todas as lojas e 6 meses ou mais: o giro de cada item fica guardado e esta tela passa a funcionar.</div>`; return; }
+  const so = $('seg_so')?.checked;
+  const lista = D.pedidos.filter(p => !so || p.daPraSegurar);
+  const total = lista.reduce((t, p) => t + p.valorRisco, 0);
+  const idade = D.geradoEm ? Math.round((Date.now() - Date.parse(D.geradoEm)) / 864e5) : null;
+  st.innerHTML = `${fmtNum(lista.length)} pedido(s) · ${esc(fmtMoeda(total))} em itens que não saem. Giro da rede de ${esc(_cliData(D.desde))} a ${esc(_cliData(D.ate))}${idade != null ? `, análise de ${idade === 0 ? 'hoje' : idade + ' dia(s) atrás'}` : ''}.${idade > 30 ? ' <b>Rode de novo a análise em Fornecedores para atualizar o giro.</b>' : ''}${D.centralIncompleta ? ' Parte da Central ainda não carregou — verifique de novo em instantes.' : ''}`;
+  if (!lista.length) { box.innerHTML = '<div class="panel">Nenhum pedido em andamento com itens de baixo giro. 👍</div>'; return; }
+  const rot = { loja: 'parado na loja', semSaida: 'sem saída na rede', giroBaixo: 'giro baixo na rede' };
+  const cor = { loja: '#a33', semSaida: '#a33', giroBaixo: '#b7791f' };
+  box.innerHTML = lista.map(p => {
+    const chave = `${p.loja}|${p.pedido}`, ok = _segOrientado(chave);
+    return `<div class="panel" style="${ok ? 'opacity:.55' : ''}">
+      <div style="display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:baseline">
+        <div><strong>${esc(p.loja)}</strong> · ${esc(p.fornecedor)} · pedido ${esc(p.pedido)} de ${esc(_cliData(p.data))}
+          <div class="sub" style="max-width:none; font-size:12.5px; margin:2px 0 0">${esc(p.situacao)} · ${p.daPraSegurar ? '<b style="color:#2f6b3f">dá para segurar</b>' : 'já em produção/separação: orientar para a próxima'}</div></div>
+        <div style="text-align:right"><b>${esc(fmtMoeda(p.valorRisco))}</b> em ${fmtNum(p.itens.length)} item(ns)
+          <label style="display:flex; gap:6px; align-items:center; justify-content:flex-end; width:auto; margin:4px 0 0; font-size:12.5px"><input type="checkbox" data-seg-ok="${esc(chave)}" ${ok ? 'checked' : ''} style="width:auto"> orientado</label></div>
+      </div>
+      <table class="no-tools" style="margin-top:8px"><thead><tr><th>Item</th><th class="num">Qtd</th><th class="num">Valor</th><th>Por quê</th></tr></thead><tbody>
+      ${p.itens.map(i => `<tr><td>${esc(i.codigo)} — ${esc(i.descricao)}</td><td class="num">${fmtNum(i.qtd)}</td><td class="num">${esc(fmtMoeda(i.valor))}</td><td><span style="color:${cor[i.tipo]}; font-weight:600">${rot[i.tipo]}</span>: ${esc(i.texto)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  }).join('');
+  box.querySelectorAll('[data-seg-ok]').forEach(c => c.addEventListener('change', () => { _segOrientado(c.dataset.segOk, c.checked); desenharSegurar(); }));
+}
+async function avisoComprasSegurar() {
+  const el = $('ini_segurar'); if (!el || !['admin', 'equipe'].includes(_papelAtual)) { if (el) el.innerHTML = ''; return; }
+  const D = await carregarSegurar(true);
+  if (!D || D.semBase) { el.innerHTML = ''; return; }
+  const lista = D.pedidos.filter(p => p.daPraSegurar && !_segOrientado(`${p.loja}|${p.pedido}`));
+  if (!lista.length) { el.innerHTML = ''; return; }
+  const total = lista.reduce((t, p) => t + p.valorRisco, 0), lojas = new Set(lista.map(p => p.loja)).size;
+  el.innerHTML = `<div class="panel" style="border-left:4px solid #b7791f; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:center">
+    <div><b>Compras para segurar:</b> ${fmtNum(lista.length)} pedido(s) em ${fmtNum(lojas)} loja(s) com ${esc(fmtMoeda(total))} em itens que não saem — ainda dá para conversar com o franqueado.</div>
+    <button type="button" class="secondary" id="ini_seg_ver">Ver pedidos</button></div>`;
+  $('ini_seg_ver').addEventListener('click', () => document.querySelector('.nav-item[data-view="segurar"]')?.click());
+}
+$('seg_carregar')?.addEventListener('click', () => carregarSegurar());
+$('seg_so')?.addEventListener('change', desenharSegurar);
+document.querySelector('.nav-item[data-view="segurar"]')?.addEventListener('click', () => { if (_segDados) desenharSegurar(); else carregarSegurar(); });
+
+// Base de giro por item para "Compras para segurar": salva quando a análise cobre a rede toda e 4+ meses.
+async function salvarGiroItens(D) {
+  try {
+    const P = D.P || {};
+    if (P.filtroLojas || !['admin', 'equipe'].includes(_papelAtual)) return;
+    if ((Date.parse(P.ate) - Date.parse(P.desde)) / 864e5 < 120) return;
+    const itens = {};
+    for (const x of D.fornecedores) {
+      if (x.insumo || !x.itens?.size) continue;
+      let vi = 0; for (const I of x.itens.values()) for (const V of Object.values(I.vendaPorLoja || {})) vi += V.q || 0;
+      if (x.vendido.pecas > 0 && vi / x.vendido.pecas < 0.6) continue; // venda do fornecedor ligada mais por marca que por item: giro do item não é confiável
+      for (const [k, I] of x.itens) {
+        if (I.aConferir || !(I.madPecas > 0)) continue;
+        const porLoja = {};
+        for (const [loja, q] of Object.entries(I.compraPorLoja || {})) porLoja[loja] = [Math.round(q), Math.round(Math.min(q, I.vendaPorLoja?.[loja]?.q || 0))];
+        itens[k] = [String(I.descricao || '').slice(0, 80), x.nome, Math.round(I.madPecas), Math.round(I.madVend), porLoja];
+      }
+    }
+    if (Object.keys(itens).length) await chamarEdge({ modulo: 'fornecedores', acao: 'salvarGiroItens', base: { desde: P.desde, ate: P.ate, itens } }, EDGE_COMPRAS_URL);
+  } catch (e) { console.warn('giro por item não salvo:', e.message); }
+}
+
 function renderFornecedores() {
   const D = _fornDados, box = $('resultado-fornecedores'); if (!D) return;
   const P = D.P, dt = d => d ? _cliData(d) : '—';
@@ -7109,7 +7205,7 @@ function aplicarPerfil(p) {
   const mudouPapel = _papelAtual !== p.papel; _papelAtual = p.papel; if (mudouPapel) _inicioDados = null;
   $('usuarioNome').textContent = p.nome || '—';
   $('usuarioPapel').textContent = p.tipo === 'senha' ? 'senha do time' : (ROTULO_PAPEL[p.papel] || p.papel) + (p.papel === 'franqueado' ? ` · ${p.lojas.length} loja(s)` : '');
-  const ocultar = new Set(p.papel === 'franqueado' ? ['benchmark', 'fornecedores', 'lojas', 'vinculos', 'usuarios', 'financeiro'] : p.papel === 'equipe' ? ['lojas', 'usuarios'] : []);
+  const ocultar = new Set(p.papel === 'franqueado' ? ['benchmark', 'fornecedores', 'segurar', 'lojas', 'vinculos', 'usuarios', 'financeiro'] : p.papel === 'equipe' ? ['lojas', 'usuarios'] : []);
   if (p.tipo === 'senha') ocultar.delete('usuarios'); // a senha do time cria o 1º administrador
   document.querySelectorAll('.nav-item[data-view]').forEach(n => { n.style.display = ocultar.has(n.dataset.view) ? 'none' : ''; });
   marcarGrupos();
