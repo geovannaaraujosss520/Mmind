@@ -391,6 +391,21 @@ async function moduloFornecedores(body: any, a: Acesso) {
 
   // Histórico de compras na Central por fornecedor (qualquer ano), um trecho de até 31 dias por chamada.
   // Conta todos os franqueados, inclusive os que não estão no painel. Só equipe/admin (módulo já exige equipe).
+  // Lista os pedidos de uma loja na Central (até 31 dias por chamada), com datas de criação, previsão e última mudança de situação.
+  if (acao === 'pedidosLoja') {
+    if (!body.loja) throw new Error('Informe a loja.');
+    if ((Date.parse(ate) - Date.parse(desde)) / 86400_000 > 31) throw new Error('Peça no máximo 31 dias por vez.');
+    const base: any = await centralIntervalo(desde, ate, 100000);
+    const alvo = normLoja(String(body.loja));
+    const pedidos = base.lista.filter((p: any) => lojaDoPedido(p) === alvo).filter((p: any) => { const d = p.dataCriacao ? diaBR(String(p.dataCriacao)) : ''; return d >= desde && d <= ate; }).map((p: any) => ({
+      pedido: String(p.codigo ?? p._id ?? ''), fornecedor: p.fornecedor?.nome ?? '', criado: p.dataCriacao ?? null, previsao: p.dataPrevisao ?? null,
+      situacao: p.situacao?.descricao ?? '', status: p.situacao?.status ?? '', mudouEm: p.situacao?.dataAlteracao ?? null, cancelado: ehCancelado(p),
+      valor: r2((p.itensPedido ?? []).reduce((t: number, i: any) => t + Number(i.quantidadeProdutos ?? 0) * Number(i.valorUnitario ?? 0), 0)),
+      itens: (p.itensPedido ?? []).map((i: any) => [String(i.codigo ?? ''), String(i.descricaoProduto ?? '').slice(0, 60), Number(i.quantidadeProdutos ?? 0), Number(i.valorUnitario ?? 0)]),
+    }));
+    return { desde, ate, pendentes: base.pendentes ?? 0, pedidos };
+  }
+
   if (acao === 'comprasHistorico') {
     if (desde < '2015-01-01') throw new Error('Data inicial muito antiga.');
     if ((Date.parse(ate) - Date.parse(desde)) / 86400_000 > 31) throw new Error('Peça no máximo 31 dias por vez.');
