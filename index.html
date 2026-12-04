@@ -6048,8 +6048,9 @@ async function salvarGiroItens(D) {
     const itens = {};
     for (const x of D.fornecedores) {
       if (x.insumo || !x.itens?.size) continue;
-      let vi = 0; for (const I of x.itens.values()) for (const V of Object.values(I.vendaPorLoja || {})) vi += V.q || 0;
-      if (x.vendido.pecas > 0 && vi / x.vendido.pecas < 0.6) continue; // venda do fornecedor ligada mais por marca que por item: giro do item não é confiável
+      // só fornecedores cuja venda é ligada item a item (80%+ do que vendeu da compra); se a ligação é pela marca, o item parece "sem saída" sem ser
+      let iv = 0; for (const I of x.itens.values()) if (!I.aConferir) iv += I.madVend || 0;
+      if (!x.maduro?.vendidas || iv / x.maduro.vendidas < 0.8) continue;
       for (const [k, I] of x.itens) {
         if (I.aConferir || !(I.madPecas > 0)) continue;
         const porLoja = {};

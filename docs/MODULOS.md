@@ -288,6 +288,6 @@ Link "Demonstração" no canto do usuário (só administrador). Escolhe uma loja
 ### Compras para segurar (04/12/2026)
 - **Rede → Compras para segurar** (admin/equipe) e aviso no Início: pedidos da Central dos últimos 45 dias ainda não entregues + aprovados no Insight não enviados, com itens que não saem.
 - Motivos: *parado na loja* (a loja já comprou o item, vendeu < 40% e tem 3+ parados), *sem saída na rede* (6+ compradas pela rede, 0 vendidas), *giro baixo na rede* (< 35%). Produto sem histórico não é julgado. "Dá para segurar" = situação na Central antes de produção/separação.
-- Base: `painel_cache.giro_itens_rede`, salva pela tela Fornecedores quando a análise cobre a rede toda e 4+ meses (fornecedores com menos de 60% da venda ligada por item ficam de fora). Ações `salvarGiroItens` e `comprasEmRisco` (equipe).
+- Base: `painel_cache.giro_itens_rede`, salva pela tela Fornecedores quando a análise cobre a rede toda e 4+ meses (fornecedores com menos de 80% da venda ligada item a item ficam de fora, para não acusar "sem saída" quem vende pela marca). Ações `salvarGiroItens` e `comprasEmRisco` (equipe).
 - No envio à Central, aviso não bloqueante com os itens de baixo giro (`avisosGiro`).
 - "Orientado" fica marcado no navegador de quem marcou.
