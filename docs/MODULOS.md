@@ -294,3 +294,7 @@ Link "Demonstração" no canto do usuário (só administrador). Escolhe uma loja
 
 ### Giro pela data de chegada (04/12/2026)
 - A "compra recente" (fora do giro e do valor parado) passou a ser o que **chegou na loja** nos últimos 60 dias ou ainda não chegou, pela data em que o pedido ficou Enviado/Faturado/Finalizado na Central (ação `compras` com `chegadaDesde`). Antes era pela data do pedido, o que contava como parado o estoque de Natal pedido em julho–setembro e entregue no fim de outubro.
+
+### Pedidos parados na Central (04/12/2026)
+- Pedido sem envio/faturamento/finalização registrado há mais de 90 dias conta como chegado (data do pedido + 30 dias) para o giro e o "não vendido" (`dataChegada`, `PARADO_DIAS`).
+- **Rede → Pedidos parados na Central** (admin/equipe): lista esses pedidos dos últimos 13 meses (ação `pedidosParados`, mês a mês), com loja, fornecedor, situação, dias sem mudar e valor; "conferido" no navegador; planilha para baixar.
