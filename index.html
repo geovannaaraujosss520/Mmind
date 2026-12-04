@@ -1005,7 +1005,7 @@
     <header class="view-header">
       <h1>Compras para segurar</h1>
       <div class="sub">Pedidos em andamento com itens que não saem — na rede ou na própria loja. Para orientar o franqueado e, se der, segurar a compra.</div>
-      <details class="como-funciona"><summary>Como funciona</summary><div>Olha os pedidos da Central dos últimos 45 dias que ainda não foram entregues e os aprovados no Insight que ainda não foram enviados. Cada item é comparado com o histórico de giro da rede (da última análise completa da tela Fornecedores): <b>parado na loja</b> — a loja já comprou o item, vendeu menos de 40% e ainda tem 3 ou mais peças; <b>sem saída na rede</b> — 6 ou mais peças compradas pela rede e nenhuma vendida; <b>giro baixo na rede</b> — a rede vendeu menos de 35% do que comprou. Produto novo, sem histórico, não é julgado. "Dá para segurar" são os pedidos que o fornecedor ainda não começou a produzir ou separar.</div></details>
+      <details class="como-funciona"><summary>Como funciona</summary><div>Olha os pedidos da Central dos últimos 45 dias que ainda não foram entregues e os aprovados no Insight que ainda não foram enviados. Cada item é comparado com o histórico de giro da rede (da última análise completa da tela Fornecedores), contando só o que chegou na loja há mais de 60 dias: <b>parado na loja</b> — a loja já comprou o item, vendeu menos de 40% e ainda tem 3 ou mais peças; <b>sem saída na rede</b> — 6 ou mais peças compradas pela rede e nenhuma vendida; <b>giro baixo na rede</b> — a rede vendeu menos de 35% do que comprou. Produto novo, sem histórico, não é julgado. "Dá para segurar" são os pedidos que o fornecedor ainda não começou a produzir ou separar.</div></details>
     </header>
     <div class="panel">
       <div class="actions" style="margin:0"><button id="seg_carregar">Verificar pedidos</button> <label style="display:inline-flex; gap:6px; align-items:center; width:auto; margin:0 0 0 12px"><input type="checkbox" id="seg_so" checked style="width:auto"> só os que dá para segurar</label></div>
@@ -5413,7 +5413,8 @@ async function rodarFornecedores() {
     const fimV = vendasAte || new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10);
     const corte = new Date(Date.parse(fimV + 'T12:00:00Z') - (FORN_DIAS_RECENTE - 1) * 864e5).toISOString().slice(0, 10);
     let recentes = null;
-    if (corte <= ate) { st.textContent = 'Separando as compras recentes…'; recentes = await comprasFornecedoresPorMes(corte > desde ? corte : desde, ate, () => {}); }
+    // "recente" = chegou na loja nos últimos 60 dias (ou ainda não chegou), pela data de envio/entrega na Central — não pela data do pedido
+    if (corte <= ate) { st.textContent = 'Separando as compras que chegaram há pouco…'; recentes = await comprasFornecedoresPorMes(desde, ate, () => {}, { chegadaDesde: corte }); }
     _fornMarcasManuais = fr.marcasFornecedor || {};
     _fornPacote = fr.pacote || {};
     _fornBruto = { compras, vendas, frete: fr.frete || {}, insumo: new Set(fr.insumo || []), P: { desde, ate, vendasAte: fimV, corteRecente: corte, filtroLojas: filtro ? nomes : null }, recentes };
@@ -5426,7 +5427,7 @@ async function rodarFornecedores() {
   finally { $('forn_rodar').disabled = false; }
 }
 // Compras da Central pedidas de mês em mês (cada trecho busca na Central só os dias que faltam) e somadas.
-async function comprasFornecedoresPorMes(desde, ate, onStatus) {
+async function comprasFornecedoresPorMes(desde, ate, onStatus, extra = {}) {
   const dia = 864e5, iso = t => new Date(t).toISOString().slice(0, 10);
   const trechos = []; for (let t = Date.parse(desde + 'T12:00:00Z'), fim = Date.parse(ate + 'T12:00:00Z'); t <= fim; t += 31 * dia) trechos.push([iso(t), iso(Math.min(t + 30 * dia, fim))]);
   const F = new Map(); let incompleta = false, fora = 0, aviso = null;
@@ -5434,7 +5435,7 @@ async function comprasFornecedoresPorMes(desde, ate, onStatus) {
     let r;
     for (let tent = 0; tent < 4; tent++) { // dias que a Central ainda não devolveu: tenta de novo
       onStatus && onStatus(`Lendo as compras da Central… ${k + 1}/${trechos.length}${tent ? ' (completando)' : ''}`);
-      r = await chamarEdge({ modulo: 'fornecedores', acao: 'compras', desde: a, ate: b }, EDGE_COMPRAS_URL);
+      r = await chamarEdge({ modulo: 'fornecedores', acao: 'compras', desde: a, ate: b, ...extra }, EDGE_COMPRAS_URL);
       if (!r.pendentes) break;
     }
     if (r.centralIncompleta) { incompleta = true; aviso = r.aviso || aviso; }
@@ -5895,16 +5896,16 @@ function paginaParado(D) {
   return `<div class="panel">
     <div style="display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:center">
       <div><h3 style="margin:0">Comprado e não vendido</h3>
-        <div class="sub" style="font-size:12.5px; max-width:none; margin:4px 0 0">Compras na Central de ${esc(_cliData(P.desde))} a ${esc(_cliData(P.ate))}, a preço da Central. "Não vendido" é o custo das peças compradas até ${esc(_cliData(P.corteRecente))} que ainda não venderam nas lojas; o que foi comprado depois fica à parte, porque ainda não deu tempo de girar.</div></div>
+        <div class="sub" style="font-size:12.5px; max-width:none; margin:4px 0 0">Compras na Central de ${esc(_cliData(P.desde))} a ${esc(_cliData(P.ate))}, a preço da Central. "Não vendido" é o custo das peças que chegaram na loja até ${esc(_cliData(P.corteRecente))} e ainda não venderam; o que chegou depois (ou ainda não chegou) fica à parte, porque não deu tempo de girar — inclusive o estoque de Natal que chega no fim do ano.</div></div>
       <button type="button" class="secondary" id="forn_par_baixar">Baixar planilha</button>
     </div>
     <div class="grid" style="margin:12px 0">
       <div class="kpi"><div class="label">Comprado</div><div class="value">${esc(fmtMoeda(t.comprado))}</div></div>
       <div class="kpi"><div class="label">Comprado e não vendido</div><div class="value">${esc(fmtMoeda(t.parado))}</div><div class="hint">${pc(pctT)} do que já teve tempo de girar</div></div>
       <div class="kpi"><div class="label">Peças paradas</div><div class="value">${fmtNum(t.pecasNao)}</div><div class="hint">giro de ${pc(giroT)}</div></div>
-      <div class="kpi"><div class="label">Compra recente</div><div class="value">${esc(fmtMoeda(t.recente))}</div><div class="hint">após ${esc(_cliData(P.corteRecente))}</div></div>
+      <div class="kpi"><div class="label">Chegou há pouco</div><div class="value">${esc(fmtMoeda(t.recente))}</div><div class="hint">depois de ${esc(_cliData(P.corteRecente))} ou a caminho</div></div>
     </div>
-    <div style="overflow-x:auto"><table class="no-tools forn-tab"><thead><tr><th>Fornecedor</th><th class="num">Comprado</th><th class="num">Comprado e não vendido</th><th class="num" title="Não vendido ÷ compras que já tiveram tempo de girar">% parado</th><th class="num">Peças não vendidas</th><th class="num">Peças compradas até ${esc(_cliData(P.corteRecente))}</th><th class="num">Peças vendidas</th><th class="num">Giro</th><th class="num">Compra recente</th></tr></thead>
+    <div style="overflow-x:auto"><table class="no-tools forn-tab"><thead><tr><th>Fornecedor</th><th class="num">Comprado</th><th class="num">Comprado e não vendido</th><th class="num" title="Não vendido ÷ compras que já tiveram tempo de girar">% parado</th><th class="num">Peças não vendidas</th><th class="num">Peças que chegaram até ${esc(_cliData(P.corteRecente))}</th><th class="num">Peças vendidas</th><th class="num">Giro</th><th class="num">Chegou há pouco</th></tr></thead>
     <tbody>${L.map(linha).join('')}
     <tr style="border-top:2px solid var(--line)"><td><strong>Total</strong></td><td class="num"><strong>${esc(fmtMoeda(t.comprado))}</strong></td><td class="num"><strong>${esc(fmtMoeda(t.parado))}</strong></td><td class="num"><strong>${pc(pctT)}</strong></td><td class="num"><strong>${fmtNum(t.pecasNao)}</strong></td><td class="num"><strong>${fmtNum(t.pecasAval)}</strong></td><td class="num"><strong>${fmtNum(t.pecasVend)}</strong></td><td class="num"><strong>${pc(giroT)}</strong></td><td class="num"><strong>${esc(fmtMoeda(t.recente))}</strong></td></tr></tbody></table></div>
     <div class="sub" style="font-size:12px; max-width:none; margin-top:8px">Só as lojas cadastradas no painel. Parte do "não vendido" pode estar em vitrine, em trânsito ou ter sido perdida.</div>
@@ -5913,7 +5914,7 @@ function paginaParado(D) {
 function baixarParado(D) {
   const L = _linhasParado(D), P = D.P || {}, r2 = v => Math.round(v * 100) / 100;
   baixarXlsx(`comprado-nao-vendido-${P.desde}-a-${P.ate}.xlsx`, [{ nome: 'Comprado e não vendido',
-    colunas: [{ titulo: 'Fornecedor' }, { titulo: 'Comprado', tipo: 'moeda' }, { titulo: 'Comprado e não vendido', tipo: 'moeda' }, { titulo: '% parado', tipo: 'numero' }, { titulo: 'Peças não vendidas', tipo: 'numero' }, { titulo: 'Peças compradas até ' + _cliData(P.corteRecente), tipo: 'numero' }, { titulo: 'Peças vendidas', tipo: 'numero' }, { titulo: 'Giro %', tipo: 'numero' }, { titulo: 'Compra recente', tipo: 'moeda' }],
+    colunas: [{ titulo: 'Fornecedor' }, { titulo: 'Comprado', tipo: 'moeda' }, { titulo: 'Comprado e não vendido', tipo: 'moeda' }, { titulo: '% parado', tipo: 'numero' }, { titulo: 'Peças não vendidas', tipo: 'numero' }, { titulo: 'Peças que chegaram até ' + _cliData(P.corteRecente), tipo: 'numero' }, { titulo: 'Peças vendidas', tipo: 'numero' }, { titulo: 'Giro %', tipo: 'numero' }, { titulo: 'Chegou há pouco (ou a caminho)', tipo: 'moeda' }],
     linhas: L.map(r => [r.nome + (r.insumo ? ' (insumo)' : ''), r2(r.comprado), r2(r.parado), r.pctParado == null ? '' : r2(r.pctParado * 100), r.pecasNao, r.pecasAval, r.pecasVend, r.giro == null ? '' : r2(r.giro * 100), r2(r.recente)]) }]);
 }
 
@@ -6158,7 +6159,7 @@ function renderFornecedores() {
         <b>Gira abaixo da rede</b>: giro entre 60% e 90% do da rede.
         <b>Gira, peça barata</b>: gira bem, mas a peça média é menos de 75% da peça média da rede (${fmtMoeda(0.75 * T.precoPeca)}): mais peças para o mesmo faturamento.
         <b>Compensa</b>: gira bem, peça média boa e margem acima de 1,8×.
-        <b>Compra recente</b>: quase tudo foi comprado nos últimos ${FORN_DIAS_RECENTE} dias; ainda cedo para medir.
+        <b>Compra recente</b>: quase tudo chegou na loja nos últimos ${FORN_DIAS_RECENTE} dias (ou está a caminho); ainda cedo para medir.
         O giro conta só as peças compradas há mais de ${FORN_DIAS_RECENTE} dias, em cada loja e produto, e a venda vale até a quantidade que a loja comprou.</div></details>
     </div>
     ${comparadorEsforco(lista, T)}
