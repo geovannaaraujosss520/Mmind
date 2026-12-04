@@ -313,6 +313,13 @@ const CHAVE_MARCAS_PLANILHA = 'marcas_planilha';
 // Base: giro por item salvo pela tela Fornecedores (análise da rede inteira), em painel_cache 'giro_itens_rede':
 //   { geradoEm, desde, ate, itens: { codNorm: [descricao, fornecedor, pecasRede, vendidasRede, { loja: [comprou, vendeu] }] } }
 const CHAVE_GIRO_ITENS = 'giro_itens_rede';
+// Data em que o pedido saiu do fornecedor / chegou (última mudança de situação, se já enviado, faturado ou finalizado); null = ainda não saiu.
+const SAIU = new Set(['enviado', 'faturado', 'finalizado', 'concluido']);
+function dataChegada(p: any): string | null {
+  const st = String(p.situacao?.status ?? ''), d = p.situacao?.dataAlteracao;
+  if (!SAIU.has(st) || !d || !Number.isFinite(Date.parse(String(d)))) return null;
+  return diaBR(String(d));
+}
 // situações da Central em que o pedido ainda não foi produzido/separado: dá para conversar e segurar
 const SEGURAVEIS = new Set(['novo', 'aguardando_fornecedor__-_urgente', 'aguardando_franqueado', 'aguardando_franqueado_-_urgente', 'aguardando_pagamento', 'pedido_recebido_pelo_fornecedor']);
 let _giroItens: { quando: number; dados: any } | null = null;
@@ -426,6 +433,9 @@ async function moduloFornecedores(body: any, a: Acesso) {
   }
 
   if (acao === 'compras') {
+    // chegadaDesde: só pedidos que chegaram (enviado/faturado/finalizado) a partir dessa data, ou que ainda não chegaram.
+    // Serve para separar a "compra recente" pela chegada na loja, e não pela data do pedido (estoque de Natal chega meses depois).
+    const chegadaDesde = isoOk(body.chegadaDesde) ? String(body.chegadaDesde) : null;
     const diasAtras = Math.ceil((Date.now() - Date.parse(desde + 'T12:00:00Z')) / 86400_000) + 1;
     if (diasAtras > 400) throw new Error('A análise vai até 13 meses atrás. Escolha uma data inicial mais recente.');
     const dur = (Date.parse(ate) - Date.parse(desde)) / 86400_000;
@@ -441,6 +451,7 @@ async function moduloFornecedores(body: any, a: Acesso) {
       const dia = diaBR(new Date(t).toISOString());
       if ( dia < desde || dia > ate) continue;
       const fid = String(p.fornecedor?.id ?? ''); if (!fid) continue;
+      if (chegadaDesde) { if (ehCancelado(p)) continue; const ch = dataChegada(p); if (ch && ch < chegadaDesde) continue; }
       const loja = nomePainel.get(lojaDoPedido(p));
       if (!loja) { foraDoPainel++; continue; }
       if (permitidas && !permitidas.includes(loja)) continue;

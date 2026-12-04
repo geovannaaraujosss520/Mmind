@@ -291,3 +291,6 @@ Link "Demonstração" no canto do usuário (só administrador). Escolhe uma loja
 - Base: `painel_cache.giro_itens_rede`, salva pela tela Fornecedores quando a análise cobre a rede toda e 4+ meses (fornecedores com menos de 80% da venda ligada item a item ficam de fora, para não acusar "sem saída" quem vende pela marca). Ações `salvarGiroItens` e `comprasEmRisco` (equipe).
 - No envio à Central, aviso não bloqueante com os itens de baixo giro (`avisosGiro`).
 - "Orientado" fica marcado no navegador de quem marcou.
+
+### Giro pela data de chegada (04/12/2026)
+- A "compra recente" (fora do giro e do valor parado) passou a ser o que **chegou na loja** nos últimos 60 dias ou ainda não chegou, pela data em que o pedido ficou Enviado/Faturado/Finalizado na Central (ação `compras` com `chegadaDesde`). Antes era pela data do pedido, o que contava como parado o estoque de Natal pedido em julho–setembro e entregue no fim de outubro.
