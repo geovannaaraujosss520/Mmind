@@ -5692,7 +5692,7 @@ function montarFornecedores(compras, vendas, frete, insumo, P, recentes = null) 
     x.daCompra = { pecas: 0, faturamento: 0, custo: 0 };
     x.maduro = { pecas: 0, vendidas: 0, valor: 0, parado: 0 };
     for (const [k, I] of x.itens) {
-      I.daCompraPecas = 0; I.daCompraFat = 0; I.madPecas = 0; I.madVend = 0; I.recPecas = 0;
+      I.daCompraPecas = 0; I.daCompraFat = 0; I.madPecas = 0; I.madVend = 0; I.recPecas = 0; I.madPorLoja = {};
       if (I.aConferir) continue;
       const recI = R?.itens.get(k) || {};
       for (const [loja, q] of Object.entries(I.compraPorLoja)) {
@@ -5700,7 +5700,7 @@ function montarFornecedores(compras, vendas, frete, insumo, P, recentes = null) 
         const rq = Math.min(q, recI[loja] || 0), mq = q - rq;
         I.recPecas += rq; I.madPecas += mq;
         const mv = Math.min(mq, vq);
-        I.madVend += mv; x.maduro.pecas += mq; x.maduro.vendidas += mv; x.maduro.valor += mq * I.precoCompra; x.maduro.parado += (mq - mv) * I.precoCompra;
+        I.madVend += mv; I.madPorLoja[loja] = [mq, mv]; x.maduro.pecas += mq; x.maduro.vendidas += mv; x.maduro.valor += mq * I.precoCompra; x.maduro.parado += (mq - mv) * I.precoCompra;
         const L = x.porLoja[loja]; if (L) { L.madPecas += mq; L.madVend += mv; L.parado = (L.parado || 0) + (mq - mv) * I.precoCompra; }
         if (!vq) continue;
         const m = Math.min(q, vq), fatM = V.fat * m / vq;
@@ -6053,7 +6053,8 @@ async function salvarGiroItens(D) {
       for (const [k, I] of x.itens) {
         if (I.aConferir || !(I.madPecas > 0)) continue;
         const porLoja = {};
-        for (const [loja, q] of Object.entries(I.compraPorLoja || {})) porLoja[loja] = [Math.round(q), Math.round(Math.min(q, I.vendaPorLoja?.[loja]?.q || 0))];
+        // por loja só a compra com tempo de girar (sem as dos últimos dias, que podem ser o próprio pedido avaliado)
+        for (const [loja, [mq, mv]] of Object.entries(I.madPorLoja || {})) if (mq > 0) porLoja[loja] = [Math.round(mq), Math.round(mv)];
         itens[k] = [String(I.descricao || '').slice(0, 80), x.nome, Math.round(I.madPecas), Math.round(I.madVend), porLoja];
       }
     }
