@@ -315,11 +315,17 @@ const CHAVE_MARCAS_PLANILHA = 'marcas_planilha';
 const CHAVE_GIRO_ITENS = 'giro_itens_rede';
 // Data em que o pedido saiu do fornecedor / chegou (última mudança de situação, se já enviado, faturado ou finalizado); null = ainda não saiu.
 const SAIU = new Set(['enviado', 'faturado', 'finalizado', 'concluido']);
+// Pedido que não registrou envio há mais de PARADO_DIAS: a situação ficou esquecida na Central. Para o giro, conta como
+// chegado (data do pedido + 30 dias); aparece na lista "Pedidos parados na Central" para alguém conferir.
+const PARADO_DIAS = 90;
 function dataChegada(p: any): string | null {
   const st = String(p.situacao?.status ?? ''), d = p.situacao?.dataAlteracao;
-  if (!SAIU.has(st) || !d || !Number.isFinite(Date.parse(String(d)))) return null;
-  return diaBR(String(d));
+  if (SAIU.has(st) && d && Number.isFinite(Date.parse(String(d)))) return diaBR(String(d));
+  const c = Date.parse(String(p.dataCriacao ?? ''));
+  if (Number.isFinite(c) && Date.now() - c > PARADO_DIAS * 86400_000) return diaBR(new Date(c + 30 * 86400_000).toISOString());
+  return null;
 }
+const pedidoParado = (p: any) => !ehCancelado(p) && !SAIU.has(String(p.situacao?.status ?? '')) && Number.isFinite(Date.parse(String(p.dataCriacao ?? ''))) && Date.now() - Date.parse(String(p.dataCriacao)) > PARADO_DIAS * 86400_000;
 // situações da Central em que o pedido ainda não foi produzido/separado: dá para conversar e segurar
 const SEGURAVEIS = new Set(['novo', 'aguardando_fornecedor__-_urgente', 'aguardando_franqueado', 'aguardando_franqueado_-_urgente', 'aguardando_pagamento', 'pedido_recebido_pelo_fornecedor']);
 let _giroItens: { quando: number; dados: any } | null = null;
@@ -409,6 +415,22 @@ async function moduloFornecedores(body: any, a: Acesso) {
       situacao: p.situacao?.descricao ?? '', status: p.situacao?.status ?? '', mudouEm: p.situacao?.dataAlteracao ?? null, cancelado: ehCancelado(p),
       valor: r2((p.itensPedido ?? []).reduce((t: number, i: any) => t + Number(i.quantidadeProdutos ?? 0) * Number(i.valorUnitario ?? 0), 0)),
       itens: (p.itensPedido ?? []).map((i: any) => [String(i.codigo ?? ''), String(i.descricaoProduto ?? '').slice(0, 60), Number(i.quantidadeProdutos ?? 0), Number(i.valorUnitario ?? 0)]),
+    }));
+    return { desde, ate, pendentes: base.pendentes ?? 0, pedidos };
+  }
+
+  // Pedidos sem envio registrado há mais de 90 dias (situação esquecida na Central), de um trecho de até 31 dias.
+  if (acao === 'pedidosParados') {
+    if ((Date.parse(ate) - Date.parse(desde)) / 86400_000 > 31) throw new Error('Peça no máximo 31 dias por vez.');
+    const base: any = await centralIntervalo(desde, ate, 100000);
+    const tokens = await getLojasTokens();
+    const nomePainel = new Map(Object.keys(tokens).map((n) => [normLoja(n), n]));
+    const pedidos = base.lista.filter(pedidoParado).filter((p: any) => { const d = diaBR(String(p.dataCriacao)); return d >= desde && d <= ate; }).map((p: any) => ({
+      pedido: String(p.codigo ?? p._id ?? ''), loja: nomePainel.get(lojaDoPedido(p)) ?? (p.franqueado?.nome ?? ''), noPainel: nomePainel.has(lojaDoPedido(p)),
+      fornecedor: p.fornecedor?.nome ?? '', criado: diaBR(String(p.dataCriacao)), situacao: p.situacao?.descricao ?? p.situacao?.status ?? '',
+      mudouEm: p.situacao?.dataAlteracao && Number.isFinite(Date.parse(String(p.situacao.dataAlteracao))) ? diaBR(String(p.situacao.dataAlteracao)) : null,
+      valor: r2((p.itensPedido ?? []).reduce((t: number, i: any) => t + Number(i.quantidadeProdutos ?? 0) * Number(i.valorUnitario ?? 0), 0)),
+      itens: (p.itensPedido ?? []).length,
     }));
     return { desde, ate, pendentes: base.pendentes ?? 0, pedidos };
   }

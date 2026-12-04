@@ -639,6 +639,7 @@
       <div class="nav-item" data-view="benchmark"><span class="dot"></span> Benchmark entre lojas</div>
       <div class="nav-item" data-view="fornecedores"><span class="dot"></span> Fornecedores</div>
       <div class="nav-item" data-view="segurar"><span class="dot"></span> Compras para segurar</div>
+      <div class="nav-item" data-view="parados"><span class="dot"></span> Pedidos parados na Central</div>
     </div>
   </div>
   <div class="nav-grupo" data-grupo="admin">
@@ -1012,6 +1013,17 @@
       <div id="seg_status" class="sub" style="max-width:none; margin-top:8px"></div>
     </div>
     <div id="seg_resultado"></div>
+  </div>
+
+  <div class="view" id="view-parados">
+    <header class="view-header">
+      <h1>Pedidos parados na Central</h1>
+      <div class="sub">Pedidos feitos há mais de 90 dias que a Central ainda não mostra como enviados, faturados ou finalizados. Quase sempre já chegaram (ou foram cancelados) e a situação ficou esquecida.</div>
+      <details class="como-funciona"><summary>Como funciona</summary><div>Olha os pedidos dos últimos 13 meses. Para o giro e o "não vendido", um pedido assim passa a contar como chegado (data do pedido + 30 dias). Confira com a loja e o fornecedor: se chegou, atualize a situação na Central para Finalizado; se não vai chegar, cancele. "Conferido" fica marcado neste navegador.</div></details>
+    </header>
+    <div class="panel"><div class="actions" style="margin:0"><button id="par_carregar">Verificar pedidos</button> <button type="button" class="secondary" id="par_baixar" disabled>Baixar planilha</button></div>
+      <div id="par_status" class="sub" style="max-width:none; margin-top:8px"></div></div>
+    <div id="par_resultado"></div>
   </div>
 
   <div class="view" id="view-benchmark">
@@ -6040,6 +6052,53 @@ $('seg_carregar')?.addEventListener('click', () => carregarSegurar());
 $('seg_so')?.addEventListener('change', desenharSegurar);
 document.querySelector('.nav-item[data-view="segurar"]')?.addEventListener('click', () => { if (_segDados) desenharSegurar(); else carregarSegurar(); });
 
+// ---- Pedidos parados na Central (sem envio há mais de 90 dias) ----
+let _parDados = null;
+async function carregarParados() {
+  const st = $('par_status'), btn = $('par_carregar'); btn.disabled = true;
+  try {
+    const hoje = new Date(Date.now() - 3 * 3600e3), pad = n => String(n).padStart(2, '0'), iso = d => d.toISOString().slice(0, 10);
+    const limite = iso(new Date(hoje.getTime() - 90 * 864e5)), ini = new Date(hoje.getTime() - 395 * 864e5);
+    const trechos = []; for (let y = ini.getUTCFullYear(), m = ini.getUTCMonth() + 1; `${y}-${pad(m)}-01` <= limite; m === 12 ? (y++, m = 1) : m++) {
+      const de = `${y}-${pad(m)}-01`, fim = `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`;
+      trechos.push([de < iso(ini) ? iso(ini) : de, fim > limite ? limite : fim]);
+    }
+    const lista = [];
+    for (const [k, [de, ate]] of trechos.entries()) {
+      st.textContent = `Lendo a Central… ${k + 1}/${trechos.length}`;
+      let r = null; for (let t = 0; t < 3 && !r; t++) { try { const x = await chamarEdge({ modulo: 'fornecedores', acao: 'pedidosParados', desde: de, ate }, EDGE_COMPRAS_URL); if (!x.pendentes || t === 2) r = x; } catch (e) { if (t === 2) throw e; } }
+      lista.push(...r.pedidos);
+    }
+    lista.sort((a, b) => b.valor - a.valor);
+    _parDados = lista; desenharParados(); $('par_baixar').disabled = !lista.length;
+  } catch (e) { st.textContent = 'Erro: ' + e.message; }
+  finally { btn.disabled = false; }
+}
+function _parConferido(chave, v) {
+  try { const o = JSON.parse(localStorage.getItem('sss_parados_ok') || '{}'); if (v === undefined) return !!o[chave]; if (v) o[chave] = 1; else delete o[chave]; localStorage.setItem('sss_parados_ok', JSON.stringify(o)); } catch { return false; }
+}
+function desenharParados() {
+  const L = _parDados || [], st = $('par_status'), box = $('par_resultado');
+  const hoje = Date.now(), dias = d => d ? Math.round((hoje - Date.parse(d + 'T12:00:00Z')) / 864e5) : null;
+  const total = L.reduce((t, p) => t + p.valor, 0), lojas = new Set(L.map(p => p.loja)).size;
+  st.textContent = L.length ? `${fmtNum(L.length)} pedido(s) em ${fmtNum(lojas)} loja(s) · ${fmtMoeda(total)}.` : 'Nenhum pedido parado há mais de 90 dias. 👍';
+  if (!L.length) { box.innerHTML = ''; return; }
+  const porLoja = {}; for (const p of L) (porLoja[p.loja] = porLoja[p.loja] || []).push(p);
+  box.innerHTML = `<div class="panel"><div style="overflow-x:auto"><table class="no-tools forn-tab"><thead><tr><th>Loja</th><th>Fornecedor</th><th>Pedido</th><th>Feito em</th><th>Situação na Central</th><th class="num">Dias sem mudar</th><th class="num">Valor</th><th>Conferido</th></tr></thead><tbody>
+    ${Object.entries(porLoja).sort((a, b) => b[1].reduce((t, p) => t + p.valor, 0) - a[1].reduce((t, p) => t + p.valor, 0)).flatMap(([loja, ps]) => ps.map(p => {
+      const ch = `${p.pedido}`, ok = _parConferido(ch);
+      return `<tr style="${ok ? 'opacity:.5' : ''}"><td>${esc(loja)}${p.noPainel ? '' : ' <span style="color:var(--muted); font-size:11px">fora do painel</span>'}</td><td>${esc(p.fornecedor)}</td><td>${esc(p.pedido)}</td><td>${esc(_cliData(p.criado))}</td><td>${esc(p.situacao)}</td><td class="num">${dias(p.mudouEm || p.criado) ?? '—'}</td><td class="num">${esc(fmtMoeda(p.valor))}</td><td><input type="checkbox" data-par-ok="${esc(ch)}" ${ok ? 'checked' : ''} style="width:auto"></td></tr>`;
+    })).join('')}</tbody></table></div></div>`;
+  box.querySelectorAll('[data-par-ok]').forEach(c => c.addEventListener('change', () => { _parConferido(c.dataset.parOk, c.checked); desenharParados(); }));
+}
+$('par_carregar')?.addEventListener('click', carregarParados);
+$('par_baixar')?.addEventListener('click', () => {
+  const L = _parDados || []; if (!L.length) return;
+  baixarXlsx('pedidos-parados-central.xlsx', [{ nome: 'Pedidos parados', colunas: [{ titulo: 'Loja' }, { titulo: 'Fornecedor' }, { titulo: 'Pedido' }, { titulo: 'Feito em' }, { titulo: 'Situação na Central' }, { titulo: 'Última mudança' }, { titulo: 'Valor', tipo: 'moeda' }, { titulo: 'Itens', tipo: 'numero' }],
+    linhas: L.map(p => [p.loja, p.fornecedor, p.pedido, p.criado, p.situacao, p.mudouEm || '', Math.round(p.valor * 100) / 100, p.itens]) }]);
+});
+document.querySelector('.nav-item[data-view="parados"]')?.addEventListener('click', () => { if (!_parDados) carregarParados(); });
+
 // Base de giro por item para "Compras para segurar": salva quando a análise cobre a rede toda e 4+ meses.
 async function salvarGiroItens(D) {
   try {
@@ -7208,7 +7267,7 @@ function aplicarPerfil(p) {
   const mudouPapel = _papelAtual !== p.papel; _papelAtual = p.papel; if (mudouPapel) _inicioDados = null;
   $('usuarioNome').textContent = p.nome || '—';
   $('usuarioPapel').textContent = p.tipo === 'senha' ? 'senha do time' : (ROTULO_PAPEL[p.papel] || p.papel) + (p.papel === 'franqueado' ? ` · ${p.lojas.length} loja(s)` : '');
-  const ocultar = new Set(p.papel === 'franqueado' ? ['benchmark', 'fornecedores', 'segurar', 'lojas', 'vinculos', 'usuarios', 'financeiro'] : p.papel === 'equipe' ? ['lojas', 'usuarios'] : []);
+  const ocultar = new Set(p.papel === 'franqueado' ? ['benchmark', 'fornecedores', 'segurar', 'parados', 'lojas', 'vinculos', 'usuarios', 'financeiro'] : p.papel === 'equipe' ? ['lojas', 'usuarios'] : []);
   if (p.tipo === 'senha') ocultar.delete('usuarios'); // a senha do time cria o 1º administrador
   document.querySelectorAll('.nav-item[data-view]').forEach(n => { n.style.display = ocultar.has(n.dataset.view) ? 'none' : ''; });
   marcarGrupos();
