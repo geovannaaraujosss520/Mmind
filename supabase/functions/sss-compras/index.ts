@@ -322,10 +322,10 @@ function dataChegada(p: any): string | null {
   const st = String(p.situacao?.status ?? ''), d = p.situacao?.dataAlteracao;
   if (SAIU.has(st) && d && Number.isFinite(Date.parse(String(d)))) return diaBR(String(d));
   const c = Date.parse(String(p.dataCriacao ?? ''));
-  if (Number.isFinite(c) && Date.now() - c > PARADO_DIAS * 86400_000) return diaBR(new Date(c + 30 * 86400_000).toISOString());
+  if (Number.isFinite(c) && Date.now() - c > PARADO_DIAS * 86400_000 && !/natal/i.test(String(p.situacao?.descricao ?? ''))) return diaBR(new Date(c + 30 * 86400_000).toISOString());
   return null;
 }
-const pedidoParado = (p: any) => !ehCancelado(p) && !SAIU.has(String(p.situacao?.status ?? '')) && Number.isFinite(Date.parse(String(p.dataCriacao ?? ''))) && Date.now() - Date.parse(String(p.dataCriacao)) > PARADO_DIAS * 86400_000;
+const pedidoParado = (p: any) => !ehCancelado(p) && !SAIU.has(String(p.situacao?.status ?? '')) && !/natal/i.test(String(p.situacao?.descricao ?? '')) && Number.isFinite(Date.parse(String(p.dataCriacao ?? ''))) && Date.now() - Date.parse(String(p.dataCriacao)) > PARADO_DIAS * 86400_000;
 // situações da Central em que o pedido ainda não foi produzido/separado: dá para conversar e segurar
 const SEGURAVEIS = new Set(['novo', 'aguardando_fornecedor__-_urgente', 'aguardando_franqueado', 'aguardando_franqueado_-_urgente', 'aguardando_pagamento', 'pedido_recebido_pelo_fornecedor']);
 let _giroItens: { quando: number; dados: any } | null = null;
