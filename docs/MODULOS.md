@@ -303,3 +303,8 @@ Link "Demonstração" no canto do usuário (só administrador). Escolhe uma loja
 - Administração → Usuários → "Criar vários acessos de uma vez": planilha com Nome, E-mail, Lojas (e Papel opcional). Mostra a conferência (loja inexistente, e-mail inválido, já cadastrado) antes de criar; cria um a um pela ação `criar` existente.
 - No fim, mostra as senhas temporárias, botão "Copiar mensagem" (endereço + e-mail + senha) e a planilha "acessos-criados.xlsx". As senhas só existem no navegador de quem criou.
 - "Baixar modelo com as lojas" gera a planilha modelo com a lista de lojas do painel.
+
+### Metas da rede (07/12/2026)
+- Administração → **Metas da rede** (admin/equipe): todas as lojas de um mês numa tabela (meta, domingo, meta do mês anterior e do mesmo mês do ano passado).
+- Preencher de uma vez: copiar o mês anterior + ajuste %, venda do mesmo mês do ano passado + ajuste % (lê `vendasLoja`), colar do Excel (Loja/Meta ou só a coluna na ordem da tabela) ou importar planilha (Loja, Meta). "Só as vazias" opcional; arredonda a R$ 100.
+- "Salvar metas" grava só o que mudou, numa chamada (`metas` / `salvarVarias`, admin/equipe, valida as lojas) e limpa o cache do Início.

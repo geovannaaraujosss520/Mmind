@@ -647,6 +647,7 @@
     <div class="nav-menu">
       <div class="nav-item" data-view="lojas"><span class="dot"></span> Lojas</div>
       <div class="nav-item" data-view="usuarios"><span class="dot"></span> Usuários</div>
+      <div class="nav-item" data-view="metasrede"><span class="dot"></span> Metas da rede</div>
     </div>
   </div>
   </nav>
@@ -1066,6 +1067,32 @@
 
   <!-- ===================== CADASTRO DE LOJAS ===================== -->
   <!-- ===================== USUÁRIOS ===================== -->
+  <div class="view" id="view-metasrede">
+    <header class="view-header">
+      <h1>Metas da rede</h1>
+      <div class="sub">A meta de faturamento do mês de todas as lojas, numa tela só. Cada franqueado vê a dele no Início assim que você salva.</div>
+      <details class="como-funciona"><summary>Como funciona</summary><div>Escolha o mês. Digite a meta de cada loja na tabela, ou preencha todas de uma vez: copiando o mês anterior, pela venda do mesmo mês do ano passado (com o ajuste em %), colando uma coluna do Excel ou importando uma planilha com <b>Loja</b> e <b>Meta</b>. Nada é salvo até você clicar em <b>Salvar metas</b>. "Domingo" marca as lojas que abrem aos domingos (a meta do dia divide também por eles).</div></details>
+    </header>
+    <div class="panel">
+      <div class="grid">
+        <div><label>Mês</label><select id="mr_mes"><option value="1">Janeiro</option><option value="2">Fevereiro</option><option value="3">Março</option><option value="4">Abril</option><option value="5">Maio</option><option value="6">Junho</option><option value="7">Julho</option><option value="8">Agosto</option><option value="9">Setembro</option><option value="10">Outubro</option><option value="11">Novembro</option><option value="12">Dezembro</option></select></div>
+        <div><label>Ano</label><input id="mr_ano" type="number" min="2024" max="2035"></div>
+        <div><label>Ajuste (%)</label><input id="mr_pct" type="number" step="1" value="10" title="Usado nos botões de preencher"></div>
+        <div style="display:flex; align-items:flex-end"><label style="display:flex; gap:6px; align-items:center; width:auto; margin:0"><input type="checkbox" id="mr_soVazias" style="width:auto"> preencher só as vazias</label></div>
+      </div>
+      <div class="actions" style="flex-wrap:wrap; gap:8px">
+        <button type="button" class="secondary" id="mr_copiar">Copiar do mês anterior + ajuste</button>
+        <button type="button" class="secondary" id="mr_venda">Venda do mesmo mês do ano passado + ajuste</button>
+        <button type="button" class="secondary" id="mr_colarBtn">Colar do Excel</button>
+        <label class="secondary" style="cursor:pointer; padding:7px 12px; border:1px solid var(--line); border-radius:10px; margin:0; width:auto">Importar planilha<input id="mr_arq" type="file" accept=".xlsx" style="display:none"></label>
+      </div>
+      <div id="mr_colarBox" style="display:none; margin-top:8px"><label>Cole aqui duas colunas do Excel (Loja e Meta) ou só a coluna de metas, na ordem da tabela</label><textarea id="mr_colar" rows="5" style="width:100%"></textarea><div class="actions"><button type="button" id="mr_colarOk">Aplicar</button></div></div>
+      <div class="status" id="mr_status" style="margin-top:6px"></div>
+    </div>
+    <div class="panel" style="overflow-x:auto" id="mr_tabela"><div class="empty">Escolha o mês.</div></div>
+    <div class="actions"><button id="mr_salvar">Salvar metas</button><span class="status" id="mr_salvarStatus"></span></div>
+  </div>
+
   <div class="view" id="view-usuarios">
     <header class="view-header">
       <h1>Usuários</h1>
@@ -7273,7 +7300,7 @@ function aplicarPerfil(p) {
   const mudouPapel = _papelAtual !== p.papel; _papelAtual = p.papel; if (mudouPapel) _inicioDados = null;
   $('usuarioNome').textContent = p.nome || '—';
   $('usuarioPapel').textContent = p.tipo === 'senha' ? 'senha do time' : (ROTULO_PAPEL[p.papel] || p.papel) + (p.papel === 'franqueado' ? ` · ${p.lojas.length} loja(s)` : '');
-  const ocultar = new Set(p.papel === 'franqueado' ? ['benchmark', 'fornecedores', 'segurar', 'parados', 'lojas', 'vinculos', 'usuarios', 'financeiro'] : p.papel === 'equipe' ? ['lojas', 'usuarios'] : []);
+  const ocultar = new Set(p.papel === 'franqueado' ? ['benchmark', 'fornecedores', 'segurar', 'parados', 'metasrede', 'lojas', 'vinculos', 'usuarios', 'financeiro'] : p.papel === 'equipe' ? ['lojas', 'usuarios'] : []);
   if (p.tipo === 'senha') ocultar.delete('usuarios'); // a senha do time cria o 1º administrador
   document.querySelectorAll('.nav-item[data-view]').forEach(n => { n.style.display = ocultar.has(n.dataset.view) ? 'none' : ''; });
   marcarGrupos();
@@ -7470,6 +7497,106 @@ $('usr_criar').addEventListener('click', async ev => {
   } catch (e) { st.textContent = 'Erro: ' + e.message; }
   finally { ev.target.disabled = false; }
 });
+
+// ---- Metas da rede: todas as lojas de um mês numa tela ----
+let _mr = null; // { ano, mes, lojas: [{ loja, meta, dom, salva, salvaDom, anterior, anoPassado, vendaAP }] }
+const _mrNum = t => { t = String(t ?? '').replace(/[R$\s]/g, ''); if (!t) return null; if (/,\d{1,2}$/.test(t)) t = t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/[.,](?=\d{3}(\D|$))/g, ''); const n = Number(t); return Number.isFinite(n) ? n : null; };
+const _mrArred = v => Math.round(v / 100) * 100;
+function _mrPadrao() { const h = new Date(Date.now() - 3 * 3600e3); let a = h.getUTCFullYear(), m = h.getUTCMonth() + 1; if (h.getUTCDate() >= 20) { m++; if (m > 12) { m = 1; a++; } } $('mr_mes').value = m; $('mr_ano').value = a; }
+async function carregarMetasRede() {
+  const ano = +$('mr_ano').value, mes = +$('mr_mes').value, st = $('mr_status');
+  if (!ano || !mes) return;
+  st.textContent = 'Carregando…';
+  try {
+    const ant = mes === 1 ? [ano - 1, 12] : [ano, mes - 1];
+    const [atual, anterior, passado] = await Promise.all([[ano, mes], ant, [ano - 1, mes]].map(([a, m]) => chamarEdge({ modulo: 'metas', acao: 'listar', ano: a, mes: m }).then(r => r.metas || []).catch(() => [])));
+    const idx = arr => new Map(arr.map(x => [x.loja, x]));
+    const A = idx(atual), B = idx(anterior), C = idx(passado);
+    const lojas = (perfilAtual?.lojas || []).slice().sort();
+    _mr = { ano, mes, lojas: lojas.map(l => ({ loja: l, meta: A.get(l)?.meta ?? null, dom: !!A.get(l)?.considerar_domingo, salva: A.get(l)?.meta ?? null, salvaDom: !!A.get(l)?.considerar_domingo, anterior: B.get(l)?.meta ?? null, domAnterior: !!B.get(l)?.considerar_domingo, anoPassado: C.get(l)?.meta ?? null, vendaAP: null })) };
+    st.textContent = '';
+    desenharMetasRede();
+  } catch (e) { st.textContent = 'Erro: ' + e.message; }
+}
+function desenharMetasRede() {
+  if (!_mr) return;
+  const nomesMes = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const antRot = _mr.mes === 1 ? `dez/${_mr.ano - 1}` : `${nomesMes[_mr.mes - 2]}/${_mr.ano}`, apRot = `${nomesMes[_mr.mes - 1]}/${_mr.ano - 1}`;
+  const total = _mr.lojas.reduce((t, r) => t + (r.meta || 0), 0), totAnt = _mr.lojas.reduce((t, r) => t + (r.anterior || 0), 0);
+  const mudou = r => (r.meta ?? null) !== (r.salva ?? null) || r.dom !== r.salvaDom;
+  const nMud = _mr.lojas.filter(mudou).length, nVaz = _mr.lojas.filter(r => r.meta == null).length;
+  const temVenda = _mr.lojas.some(r => r.vendaAP != null);
+  $('mr_tabela').innerHTML = `<div style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:8px; font-size:13px"><span>Meta da rede: <b>${esc(fmtMoeda(total))}</b></span><span>${antRot}: ${esc(fmtMoeda(totAnt))}${totAnt ? ` (${total >= totAnt ? '+' : ''}${fmtNum(Math.round((total / totAnt - 1) * 100))}%)` : ''}</span>${nVaz ? `<span style="color:#b7791f">${nVaz} loja(s) sem meta</span>` : ''}${nMud ? `<span style="color:#2f6b3f">${nMud} alteração(ões) não salva(s)</span>` : ''}</div>
+    <table class="no-tools"><thead><tr><th>Loja</th><th class="num">Meta</th><th title="Loja abre aos domingos">Domingo</th><th class="num">Meta ${antRot}</th><th class="num">Meta ${apRot}</th>${temVenda ? `<th class="num">Venda ${apRot}</th>` : ''}</tr></thead><tbody>
+    ${_mr.lojas.map((r, i) => `<tr style="${mudou(r) ? 'background:rgba(47,107,63,.07)' : ''}"><td>${esc(r.loja)}</td><td class="num"><input data-mr-meta="${i}" value="${r.meta != null ? esc(fmtNum(r.meta)) : ''}" placeholder="—" style="width:120px; text-align:right"></td><td style="text-align:center"><input type="checkbox" data-mr-dom="${i}" ${r.dom ? 'checked' : ''} style="width:auto"></td><td class="num">${r.anterior != null ? esc(fmtMoeda(r.anterior)) : '—'}</td><td class="num">${r.anoPassado != null ? esc(fmtMoeda(r.anoPassado)) : '—'}</td>${temVenda ? `<td class="num">${r.vendaAP != null ? esc(fmtMoeda(r.vendaAP)) : '—'}</td>` : ''}</tr>`).join('')}
+    </tbody></table>`;
+  $('mr_tabela').querySelectorAll('[data-mr-meta]').forEach(inp => inp.addEventListener('change', () => { const r = _mr.lojas[+inp.dataset.mrMeta]; r.meta = _mrNum(inp.value); desenharMetasRede(); }));
+  $('mr_tabela').querySelectorAll('[data-mr-dom]').forEach(c => c.addEventListener('change', () => { _mr.lojas[+c.dataset.mrDom].dom = c.checked; desenharMetasRede(); }));
+}
+function _mrAplicar(fn) {
+  if (!_mr) return 0; const so = $('mr_soVazias').checked; let n = 0;
+  for (const r of _mr.lojas) { if (so && r.meta != null) continue; const v = fn(r); if (v != null && Number.isFinite(v)) { r.meta = _mrArred(v); n++; } }
+  desenharMetasRede(); return n;
+}
+$('mr_mes').addEventListener('change', carregarMetasRede);
+$('mr_ano').addEventListener('change', carregarMetasRede);
+$('mr_copiar').addEventListener('click', () => {
+  const f = 1 + (+$('mr_pct').value || 0) / 100;
+  const n = _mrAplicar(r => r.anterior != null ? r.anterior * f : null);
+  for (const r of _mr?.lojas || []) if (r.anterior != null && !($('mr_soVazias').checked && r.salva != null)) r.dom = r.domAnterior;
+  desenharMetasRede(); $('mr_status').textContent = `${n} meta(s) preenchida(s) pelo mês anterior. Confira e clique em Salvar metas.`;
+});
+$('mr_venda').addEventListener('click', async ev => {
+  if (!_mr) return; const st = $('mr_status'), pad = x => String(x).padStart(2, '0');
+  const a = _mr.ano - 1, m = _mr.mes, de = `${a}-${pad(m)}-01`, ate = `${a}-${pad(m)}-${pad(new Date(Date.UTC(a, m, 0)).getUTCDate())}`;
+  ev.target.disabled = true;
+  try {
+    const falta = _mr.lojas.filter(r => r.vendaAP == null); let k = 0;
+    for (let i = 0; i < falta.length; i += 4) {
+      await Promise.all(falta.slice(i, i + 4).map(async r => { try { const v = await chamarEdge({ modulo: 'fornecedores', acao: 'vendasLoja', loja: r.loja, de, ateVendas: ate }, EDGE_COMPRAS_URL); r.vendaAP = v.faturamento || 0; } catch { r.vendaAP = null; } }));
+      k = Math.min(falta.length, i + 4); st.textContent = `Lendo as vendas de ${pad(m)}/${a}… ${k}/${falta.length}`;
+    }
+    const f = 1 + (+$('mr_pct').value || 0) / 100;
+    const n = _mrAplicar(r => r.vendaAP > 0 ? r.vendaAP * f : null);
+    const sem = _mr.lojas.filter(r => !(r.vendaAP > 0)).length;
+    st.textContent = `${n} meta(s) preenchida(s) pela venda de ${pad(m)}/${a}${sem ? ` · ${sem} loja(s) sem venda nesse mês (loja nova): preencha à mão` : ''}. Confira e clique em Salvar metas.`;
+  } catch (e) { st.textContent = 'Erro: ' + e.message; }
+  finally { ev.target.disabled = false; }
+});
+$('mr_colarBtn').addEventListener('click', () => { const b = $('mr_colarBox'); b.style.display = b.style.display === 'none' ? '' : 'none'; });
+function _mrAchar(nome) { const k = String(nome || '').toUpperCase().replace(/\s+/g, ' ').trim(); return _mr?.lojas.find(r => r.loja.toUpperCase() === k || r.loja.toUpperCase() === 'SSS ' + k); }
+$('mr_colarOk').addEventListener('click', () => {
+  if (!_mr) return; const linhas = $('mr_colar').value.split(/\r?\n/).map(l => l.split('\t').map(x => x.trim())).filter(l => l.some(Boolean));
+  let n = 0; const nao = [];
+  if (linhas.every(l => l.length === 1)) linhas.forEach((l, i) => { const r = _mr.lojas[i], v = _mrNum(l[0]); if (r && v != null) { r.meta = v; n++; } });
+  else for (const l of linhas) { const r = _mrAchar(l[0]), v = _mrNum(l[l.length - 1]); if (r && v != null) { r.meta = v; n++; } else if (l[0]) nao.push(l[0]); }
+  desenharMetasRede(); $('mr_status').textContent = `${n} meta(s) colada(s)${nao.length ? ` · não achei: ${nao.slice(0, 5).join(', ')}${nao.length > 5 ? '…' : ''}` : ''}. Confira e clique em Salvar metas.`;
+});
+$('mr_arq').addEventListener('change', async e => {
+  const arq = e.target.files[0]; e.target.value = ''; if (!arq || !_mr) return;
+  try {
+    const linhas = (await lerPlanilha(arq)).flatMap(a => a.linhas); let n = 0; const nao = [];
+    for (const l of linhas) { const nome = campo(l, 'LOJA', 'UNIDADE'), v = _mrNum(campo(l, 'META', 'META DO MES', 'VALOR')); if (!nome) continue; const r = _mrAchar(nome); if (r && v != null) { r.meta = v; n++; } else nao.push(nome); }
+    desenharMetasRede(); $('mr_status').textContent = `${n} meta(s) da planilha${nao.length ? ` · não achei: ${nao.slice(0, 5).join(', ')}` : ''}. Confira e clique em Salvar metas.`;
+  } catch (err) { $('mr_status').textContent = 'Erro: ' + err.message; }
+});
+$('mr_salvar').addEventListener('click', async ev => {
+  if (!_mr) return; const st = $('mr_salvarStatus');
+  const mud = _mr.lojas.filter(r => r.meta != null && (r.meta !== r.salva || r.dom !== r.salvaDom));
+  if (!mud.length) { st.textContent = 'Nada mudou.'; return; }
+  const nomes = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  if (!confirm(`Salvar a meta de ${mud.length} loja(s) para ${nomes[_mr.mes - 1]}/${_mr.ano}?\nCada franqueado passa a ver a nova meta no Início.`)) return;
+  ev.target.disabled = true; st.textContent = 'Salvando…';
+  try {
+    const r = await chamarEdge({ modulo: 'metas', acao: 'salvarVarias', ano: _mr.ano, mes: _mr.mes, metas: mud.map(x => ({ loja: x.loja, meta: x.meta, considerarDomingo: x.dom })) });
+    for (const x of mud) { x.salva = x.meta; x.salvaDom = x.dom; }
+    try { Object.keys(localStorage).filter(k => k.startsWith('sss_ultimo_inicio')).forEach(k => localStorage.removeItem(k)); } catch { }
+    _metasVendCache?.clear?.();
+    st.textContent = `✓ ${r.salvas} meta(s) salva(s).`; desenharMetasRede();
+  } catch (e) { st.textContent = 'Erro: ' + e.message; }
+  finally { ev.target.disabled = false; }
+});
+document.querySelector('.nav-item[data-view="metasrede"]')?.addEventListener('click', () => { if (!_mr) { _mrPadrao(); carregarMetasRede(); } });
 
 // ---- Criar vários acessos (planilha) ----
 let _usrLote = null;
