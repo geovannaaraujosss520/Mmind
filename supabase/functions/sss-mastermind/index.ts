@@ -778,6 +778,29 @@ async function moduloMetas(body: any) {
     return { ok: true };
   }
 
+  // várias lojas de uma vez (tela Metas da rede): [{ loja, meta, considerarDomingo? }] para o mesmo ano/mês
+  if (acao === "salvarVarias") {
+    const ano = Number(body.ano), mes = Number(body.mes);
+    const itens = Array.isArray(body.metas) ? body.metas : [];
+    if (!ano || !mes || mes < 1 || mes > 12) throw new Error("Informe ano e mês.");
+    if (!itens.length || itens.length > 300) throw new Error("Lista de metas vazia ou grande demais.");
+    const agora = new Date().toISOString();
+    const linhas = itens.map((m: any) => {
+      const meta = Number(m.meta);
+      if (!m.loja || !Number.isFinite(meta) || meta < 0) throw new Error(`Meta inválida para ${m.loja ?? "loja sem nome"}.`);
+      const l: any = { loja: String(m.loja), ano, mes, meta: Math.round(meta * 100) / 100, atualizado_em: agora };
+      if (m.considerarDomingo !== undefined) l.considerar_domingo = !!m.considerarDomingo;
+      return l;
+    });
+    let { error } = await supabase.from("metas_faturamento").upsert(linhas, { onConflict: "loja,ano,mes" });
+    if (error && /considerar_domingo/.test(error.message)) {
+      ({ error } = await supabase.from("metas_faturamento").upsert(linhas.map((l: any) => { const { considerar_domingo, ...r } = l; return r; }), { onConflict: "loja,ano,mes" }));
+    }
+    if (error) throw new Error(`Erro ao salvar metas: ${error.message}`);
+    try { await supabase.from("painel_cache").delete().eq("chave", "rede"); } catch (_) { /* sem a tabela */ }
+    return { ok: true, salvas: linhas.length };
+  }
+
   // acao === "listar"
   const ano = body.ano ? Number(body.ano) : null;
   const mes = body.mes ? Number(body.mes) : null;
@@ -1152,7 +1175,10 @@ serve(async (req) => {
     if (modulo === "benchmark") exigirPapel(acesso, "admin", "equipe");
     if (modulo === "lojas") { if (String(body.acao ?? "listar") === "listar") exigirPapel(acesso, "admin", "equipe"); else exigirPapel(acesso, "admin"); }
     if (modulo === "metas") {
-      if (String(body.acao ?? "listar") === "salvar") { exigirPapel(acesso, "admin", "equipe"); }
+      if (["salvar", "salvarVarias"].includes(String(body.acao ?? "listar"))) {
+        exigirPapel(acesso, "admin", "equipe");
+        if (body.acao === "salvarVarias") { const validas = new Set(Object.keys(await getLojasTokens())); for (const m of body.metas ?? []) if (!validas.has(String(m.loja))) throw new Error(`Loja desconhecida: ${m.loja}`); }
+      }
       else if (!acesso.todas) {
         const r: any = await moduloMetas(body);
         return json({ metas: (r.metas ?? []).filter((m: any) => acesso.lojas.includes(m.loja)) });
