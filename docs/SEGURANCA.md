@@ -53,3 +53,9 @@ A Hostinger **não precisa de nenhuma chave**: ela só entrega os arquivos do pa
 4. **Senha do time forte** (`APP_PASSCODE` com 20+ caracteres) enquanto ela existir.
 5. Supabase → Authentication: cadastro público desligado (*Allow new users to sign up* = off) e, se possível, MFA para administradores.
 6. Rotacionar a chave da Central (`PEDIDOS_API_KEY`/`CENTRAL_API_KEY_PEDIDOS`) se ela já foi colada em algum lugar fora do Supabase (planilha, e-mail, chat, Hostinger).
+
+## Colaborador do franqueado
+
+- O bloqueio é feito nas Edge Functions, não só escondendo as telas. `exigirModuloColab` (sss-compras) e o filtro equivalente em sss-mastermind negam qualquer módulo que não esteja liberado para o colaborador.
+- `todas` agora vale só para admin e equipe. Um papel novo nunca herda a rede inteira por engano.
+- O franqueado só altera as telas (`modulosColaborador`) de colaboradores cujas lojas são todas dele. Ele não cria, não desativa e não vê senhas.

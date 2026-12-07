@@ -27,7 +27,7 @@ const cors: Record<string, string> = {
 // Secret LOGIN_OBRIGATORIO=true desliga a senha do time.
 // (bloco idêntico em sss-compras e sss-mastermind)
 // =====================================================================
-type Acesso = { tipo: 'usuario' | 'senha'; userId?: string; email?: string; nome: string; papel: 'admin' | 'equipe' | 'franqueado'; lojas: string[]; todas: boolean; trocarSenha?: boolean };
+type Acesso = { tipo: 'usuario' | 'senha'; userId?: string; email?: string; nome: string; papel: 'admin' | 'equipe' | 'franqueado' | 'colaborador'; lojas: string[]; todas: boolean; trocarSenha?: boolean; modulos?: string[] };
 class ErroAcesso extends Error { constructor(msg: string, public status = 403) { super(msg); } }
 const cacheAcesso = new Map<string, { quando: number; acesso: Acesso }>();
 
@@ -53,11 +53,12 @@ async function obterAcesso(req: Request): Promise<Acesso> {
     const adm = clienteAcesso();
     const { data, error } = await adm.auth.getUser(jwt);
     if (error || !data?.user) throw new ErroAcesso('Sua sessão expirou. Entre de novo.', 401);
-    const { data: p, error: e2 } = await adm.from('usuarios_painel').select('nome, papel, lojas, ativo, trocar_senha').eq('user_id', data.user.id).maybeSingle();
+    const { data: p, error: e2 } = await adm.from('usuarios_painel').select('*').eq('user_id', data.user.id).maybeSingle();
     if (e2) throw new ErroAcesso(`Erro ao ler o perfil do usuário: ${e2.message}`, 500);
     if (!p || !p.ativo) throw new ErroAcesso('Seu usuário não tem acesso ao painel. Fale com o administrador.', 403);
-    const papel = (['admin', 'equipe', 'franqueado'].includes(p.papel) ? p.papel : 'franqueado') as Acesso['papel'];
-    const acesso: Acesso = { tipo: 'usuario', userId: data.user.id, email: data.user.email ?? '', nome: p.nome || data.user.email || 'usuário', papel, lojas: p.lojas ?? [], todas: papel !== 'franqueado', trocarSenha: !!p.trocar_senha };
+    const papel = (PAPEIS.includes(p.papel) ? p.papel : 'franqueado') as Acesso['papel'];
+    const acesso: Acesso = { tipo: 'usuario', userId: data.user.id, email: data.user.email ?? '', nome: p.nome || data.user.email || 'usuário', papel, lojas: p.lojas ?? [], todas: papel === 'admin' || papel === 'equipe', trocarSenha: !!p.trocar_senha };
+    if (papel === 'colaborador') acesso.modulos = normalizarModulos(p.modulos);
     cacheAcesso.set(jwt, { quando: Date.now(), acesso });
     return acesso;
   }
@@ -76,6 +77,28 @@ function lojasDoAcesso(a: Acesso, pedidas: unknown): string[] | null {
   const ok = (lista.length ? lista : a.lojas).filter((l) => a.lojas.includes(l));
   if (!ok.length) throw new ErroAcesso(a.lojas.length ? 'Sem acesso a esta loja.' : 'Nenhuma loja liberada para o seu usuário. Fale com o administrador.', 403);
   return ok;
+}
+// ---- Colaborador do franqueado: só as lojas dele e só as telas que o franqueado liberar ----
+const PAPEIS = ['admin', 'equipe', 'franqueado', 'colaborador'];
+const MODULOS_COLAB = ['inicio', 'central', 'pedido', 'recorrente', 'sazonal', 'estoque', 'comparativo', 'clientes', 'vendedores'];
+const MODULOS_COLAB_PADRAO = ['inicio', 'clientes', 'vendedores'];
+function normalizarModulos(m: unknown): string[] { const l = Array.isArray(m) ? m.map(String) : []; return [...new Set(['inicio', ...l.filter((x) => MODULOS_COLAB.includes(x))])]; }
+const ehLoja = (a: Acesso) => a.papel === 'franqueado' || a.papel === 'colaborador';
+// Bloqueia no servidor o que a tela do colaborador não mostra (esconder a tela não basta).
+function exigirModuloColab(a: Acesso, modulo: string, acao: string) {
+  if (a.papel !== 'colaborador') return;
+  const tem = (...m: string[]) => m.some((x) => (a.modulos ?? []).includes(x));
+  const negar = () => { throw new ErroAcesso('Seu acesso de colaborador não inclui esta função. Fale com o franqueado da loja.', 403); };
+  switch (modulo) {
+    case 'painel': case 'produtos': case 'fotosProdutos': case 'recorrente': return; // Início
+    case 'metasVendedores': if (acao === 'salvar') negar(); return; // vê a meta, não altera
+    case 'comparativo': if (!tem('comparativo')) negar(); return;
+    case 'clientes': if (!tem('clientes')) negar(); return;
+    case 'vendedores': if (!tem('vendedores')) negar(); return;
+    case 'pedidoSugerido': case 'vinculo': case 'vinculos': if (!tem('pedido')) negar(); return;
+    case 'sincronizarCentral': if (!tem('pedido', 'central', 'recorrente', 'sazonal')) negar(); return;
+    default: negar(); // DRE, fornecedores, cadastros e tudo da franqueadora
+  }
 }
 function exigirPapel(a: Acesso, ...papeis: Acesso['papel'][]) { if (!papeis.includes(a.papel)) throw new ErroAcesso('Seu usuário não tem permissão para esta ação.', 403); }
 // Comparacao de senha/chave em tempo constante (nao revela quantos caracteres acertou)
@@ -2653,7 +2676,7 @@ async function moduloPainel(body: any, a: Acesso) {
   const ini = new Date(ano, mes - 1, 1), fim = new Date(ano, mes - 1, dia);
   // Mês anterior (referência do ticket): o mês inteiro e o mesmo período (dia 1 até o dia de hoje)
   const iniAnt = new Date(ano, mes - 2, 1), diasMesAnt = new Date(ano, mes - 1, 0).getDate(), diaRefAnt = Math.min(dia, diasMesAnt);
-  const ehAdmin = a.papel !== 'franqueado';
+  const ehAdmin = !ehLoja(a);
 
   // Resultado pré-calculado pelo aquecimento (a cada 15 min): lê pronto em vez de recalcular as 29 lojas.
   if (!body.recalcular) {
@@ -3286,7 +3309,7 @@ async function moduloClientes(body: any, a: Acesso) {
   if (body.soIndicadores) return { loja, prazoDias: mediana != null ? prazoLoja : null, noPrazoPct, clientes: lista.length };
   const rede = await referenciaRedeClientes(loja, mediana != null ? prazoLoja : null);
   // posição entre as lojas: só para a franqueadora (admin/equipe); o franqueado vê a média e a situação
-  if (rede && a.papel === 'franqueado') { rede.posicao = null; (rede as any).lojas = null; }
+  if (rede && ehLoja(a)) { rede.posicao = null; (rede as any).lojas = null; }
   // voltou em até 90 dias: entre quem fez a 1ª compra do período há mais de 90 dias (e depois do 1º mês, para não pegar quem já era cliente antes)
   const corteIni = new Date(ini); corteIni.setMonth(corteIni.getMonth() + 1);
   const corteIniIso = `${corteIni.getFullYear()}-${String(corteIni.getMonth() + 1).padStart(2, '0')}-${String(corteIni.getDate()).padStart(2, '0')}`;
@@ -3494,7 +3517,7 @@ async function registrarContato(body: any, loja: string, a: Acesso) {
 }
 // Franqueadora: contatos e retorno de cada loja (retorno vem do último cálculo da tela Clientes / aquecimento)
 async function contatosRede(a: Acesso) {
-  if (a.papel === 'franqueado') throw new Error('Disponível só para a franqueadora.');
+  if (ehLoja(a)) throw new Error('Disponível só para a franqueadora.');
   const tokens = await getLojasTokens();
   const permitidas = lojasDoAcesso(a, undefined);
   const nomes = Object.keys(tokens).filter((n) => !permitidas || permitidas.includes(n)).sort();
@@ -4002,7 +4025,7 @@ async function moduloUsuarios(body: any, a: Acesso) {
   if (acao === 'meuPerfil') {
     let lojas: string[] = a.lojas;
     if (a.todas) { const { data } = await s.from('lojas_config').select('nome').eq('ativo', true); lojas = (data ?? []).map((l: any) => l.nome).sort(); }
-    return { tipo: a.tipo, nome: a.nome, email: a.email ?? null, papel: a.papel, todas: a.todas, lojas, trocarSenha: !!a.trocarSenha,
+    return { tipo: a.tipo, nome: a.nome, email: a.email ?? null, papel: a.papel, todas: a.todas, lojas, modulos: a.modulos ?? null, trocarSenha: !!a.trocarSenha,
       loginObrigatorio: String(Deno.env.get('LOGIN_OBRIGATORIO') ?? '').toLowerCase() === 'true' };
   }
   if (acao === 'senhaTrocada') {
@@ -4011,10 +4034,31 @@ async function moduloUsuarios(body: any, a: Acesso) {
     cacheAcesso.clear();
     return { ok: true };
   }
+  // Franqueado: vê os colaboradores das lojas dele e escolhe as telas de cada um (quem cria o acesso é a franqueadora).
+  const doFranqueado = (u: any) => u?.papel === 'colaborador' && (u.lojas ?? []).length > 0 && (u.lojas ?? []).every((l: string) => a.lojas.includes(l));
+  if ((acao === 'meusColaboradores' || acao === 'modulosColaborador') && a.trocarSenha) throw new ErroAcesso('Troque a senha temporária antes de continuar.', 403);
+  if (acao === 'meusColaboradores') {
+    exigirPapel(a, 'franqueado');
+    const { data, error } = await s.from('usuarios_painel').select('*').eq('papel', 'colaborador').order('nome');
+    if (error) throw new Error(error.message);
+    return { modulosDisponiveis: MODULOS_COLAB, colaboradores: (data ?? []).filter(doFranqueado).map((u: any) => ({ userId: u.user_id, nome: u.nome, email: u.email, lojas: u.lojas ?? [], modulos: normalizarModulos(u.modulos), ativo: u.ativo, trocarSenha: u.trocar_senha })) };
+  }
+  if (acao === 'modulosColaborador') {
+    exigirPapel(a, 'franqueado');
+    const { data: u } = await s.from('usuarios_painel').select('*').eq('user_id', String(body.userId ?? '')).maybeSingle();
+    if (!doFranqueado(u)) throw new ErroAcesso('Este colaborador não é de uma loja sua.', 403);
+    const modulos = normalizarModulos(body.modulos);
+    const { error } = await s.from('usuarios_painel').update({ modulos, atualizado_em: new Date().toISOString() }).eq('user_id', u.user_id);
+    if (error) throw new Error(/modulos/.test(error.message) ? 'Rode antes o SQL 20261207000001_colaborador.sql no Supabase.' : error.message);
+    cacheAcesso.clear();
+    return { ok: true, modulos };
+  }
   exigirPapel(a, 'admin');
   const tab = await s.from('usuarios_painel').select('user_id').limit(1);
   if (tab.error) throw new Error('Tabela usuarios_painel nao encontrada. Rode o SQL 20261105000002_usuarios_painel.sql no Supabase.');
-  const papelOk = (p: unknown) => { if (!['admin', 'equipe', 'franqueado'].includes(String(p))) throw new Error('Papel invalido: use admin, equipe ou franqueado.'); return String(p); };
+  const papelOk = (p: unknown) => { if (!PAPEIS.includes(String(p))) throw new Error('Papel invalido: use admin, equipe, franqueado ou colaborador.'); return String(p); };
+  const daLoja = (p: string) => p === 'franqueado' || p === 'colaborador';
+  const erroSql = (m: string) => /modulos|papel_check|violates check/i.test(m) ? 'Rode antes o SQL 20261207000001_colaborador.sql no Supabase (papel colaborador).' : m;
   const validarLojas = async (lojas: unknown) => {
     const l = Array.isArray(lojas) ? [...new Set(lojas.map(String).filter(Boolean))] : [];
     if (!l.length) return l;
@@ -4030,7 +4074,7 @@ async function moduloUsuarios(body: any, a: Acesso) {
     if (error) throw new Error(error.message);
     const ultimos = new Map<string, string | null>();
     try { const r = await s.auth.admin.listUsers({ page: 1, perPage: 1000 }); for (const u of r.data?.users ?? []) ultimos.set(u.id, u.last_sign_in_at ?? null); } catch { /* opcional */ }
-    return { usuarios: (data ?? []).map((u: any) => ({ userId: u.user_id, email: u.email, nome: u.nome, papel: u.papel, lojas: u.lojas ?? [], ativo: u.ativo, trocarSenha: u.trocar_senha, criadoEm: u.criado_em, criadoPor: u.criado_por, ultimoAcesso: ultimos.get(u.user_id) ?? null })) };
+    return { modulosDisponiveis: MODULOS_COLAB, usuarios: (data ?? []).map((u: any) => ({ userId: u.user_id, email: u.email, nome: u.nome, papel: u.papel, lojas: u.lojas ?? [], modulos: u.papel === 'colaborador' ? normalizarModulos(u.modulos) : null, ativo: u.ativo, trocarSenha: u.trocar_senha, criadoEm: u.criado_em, criadoPor: u.criado_por, ultimoAcesso: ultimos.get(u.user_id) ?? null })) };
   }
   if (acao === 'criar') {
     const email = String(body.email ?? '').trim().toLowerCase();
@@ -4039,7 +4083,8 @@ async function moduloUsuarios(body: any, a: Acesso) {
     if (!nome) throw new Error('Informe o nome.');
     const papel = papelOk(body.papel);
     const lojas = await validarLojas(body.lojas);
-    if (papel === 'franqueado' && !lojas.length) throw new Error('Escolha pelo menos uma loja para o franqueado.');
+    if (daLoja(papel) && !lojas.length) throw new Error(`Escolha pelo menos uma loja para o ${papel}.`);
+    const modulos = papel === 'colaborador' ? normalizarModulos(body.modulos ?? MODULOS_COLAB_PADRAO) : null;
     const senha = gerarSenhaTemporaria();
     let userId: string | null = null;
     const cr = await s.auth.admin.createUser({ email, password: senha, email_confirm: true, user_metadata: { nome } });
@@ -4052,8 +4097,10 @@ async function moduloUsuarios(body: any, a: Acesso) {
       const up = await s.auth.admin.updateUserById(u.id, { password: senha });
       if (up.error) throw new Error(`Erro ao definir a senha: ${up.error.message}`);
     } else userId = cr.data.user!.id;
-    const { error } = await s.from('usuarios_painel').upsert({ user_id: userId, email, nome, papel, lojas, ativo: true, trocar_senha: true, criado_por: a.nome, atualizado_em: new Date().toISOString() }, { onConflict: 'user_id' });
-    if (error) throw new Error(`Erro ao salvar o perfil: ${error.message}`);
+    const linha: Record<string, unknown> = { user_id: userId, email, nome, papel, lojas: daLoja(papel) ? lojas : [], ativo: true, trocar_senha: true, criado_por: a.nome, atualizado_em: new Date().toISOString() };
+    if (modulos) linha.modulos = modulos;
+    const { error } = await s.from('usuarios_painel').upsert(linha, { onConflict: 'user_id' });
+    if (error) throw new Error(`Erro ao salvar o perfil: ${erroSql(error.message)}`);
     return { ok: true, userId, email, senhaTemporaria: senha };
   }
   const alvo = String(body.userId ?? '');
@@ -4064,14 +4111,16 @@ async function moduloUsuarios(body: any, a: Acesso) {
     if (body.papel !== undefined) patch.papel = papelOk(body.papel);
     if (body.lojas !== undefined) patch.lojas = await validarLojas(body.lojas);
     if (body.ativo !== undefined) patch.ativo = !!body.ativo;
+    if (body.modulos !== undefined) patch.modulos = normalizarModulos(body.modulos);
     if (a.userId === alvo && (patch.papel && patch.papel !== 'admin' || patch.ativo === false)) throw new Error('Voce nao pode tirar o seu proprio acesso de administrador.');
-    if (patch.papel === 'franqueado' || (patch.lojas !== undefined)) {
+    if (daLoja(String(patch.papel ?? '')) || (patch.lojas !== undefined)) {
       const { data: atual } = await s.from('usuarios_painel').select('papel, lojas').eq('user_id', alvo).maybeSingle();
-      const papelFinal = (patch.papel ?? atual?.papel), lojasFinal = (patch.lojas ?? atual?.lojas ?? []) as string[];
-      if (papelFinal === 'franqueado' && !lojasFinal.length) throw new Error('Franqueado precisa de pelo menos uma loja.');
+      const papelFinal = String(patch.papel ?? atual?.papel), lojasFinal = (patch.lojas ?? atual?.lojas ?? []) as string[];
+      if (daLoja(papelFinal) && !lojasFinal.length) throw new Error(`${papelFinal === 'colaborador' ? 'Colaborador' : 'Franqueado'} precisa de pelo menos uma loja.`);
+      if (papelFinal === 'colaborador' && body.modulos === undefined && atual?.papel !== 'colaborador') patch.modulos = MODULOS_COLAB_PADRAO;
     }
     const { error } = await s.from('usuarios_painel').update(patch).eq('user_id', alvo);
-    if (error) throw new Error(error.message);
+    if (error) throw new Error(erroSql(error.message));
     cacheAcesso.clear();
     return { ok: true };
   }
@@ -4083,7 +4132,7 @@ async function moduloUsuarios(body: any, a: Acesso) {
     cacheAcesso.clear();
     return { ok: true, senhaTemporaria: senha };
   }
-  throw new Error('Acao invalida: use meuPerfil, senhaTrocada, listar, criar, atualizar ou redefinirSenha.');
+  throw new Error('Acao invalida: use meuPerfil, senhaTrocada, meusColaboradores, modulosColaborador, listar, criar, atualizar ou redefinirSenha.');
 }
 
 Deno.serve(async (req) => {
@@ -4110,6 +4159,7 @@ Deno.serve(async (req) => {
     const modulo = String(body.modulo ?? '');
     if (modulo === 'usuarios') return resp(await moduloUsuarios(body, a));
     if (a.trocarSenha) throw new ErroAcesso('Troque a senha temporária antes de continuar.', 403);
+    exigirModuloColab(a, modulo, String(body.acao ?? ''));
     // o nome registrado em aprovações/vínculos é sempre o do usuário logado
     if (a.tipo === 'usuario') { body.aprovadoPor = a.nome; body.enviadoPor = a.nome; body.usuario = a.nome; }
     const equipe = () => exigirPapel(a, 'admin', 'equipe');

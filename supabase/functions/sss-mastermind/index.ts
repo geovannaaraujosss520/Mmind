@@ -62,7 +62,7 @@ const clienteAcesso = getSupabaseAdmin;
 // Secret LOGIN_OBRIGATORIO=true desliga a senha do time.
 // (bloco idêntico em sss-compras e sss-mastermind)
 // =====================================================================
-type Acesso = { tipo: 'usuario' | 'senha'; userId?: string; email?: string; nome: string; papel: 'admin' | 'equipe' | 'franqueado'; lojas: string[]; todas: boolean; trocarSenha?: boolean };
+type Acesso = { tipo: 'usuario' | 'senha'; userId?: string; email?: string; nome: string; papel: 'admin' | 'equipe' | 'franqueado' | 'colaborador'; lojas: string[]; todas: boolean; trocarSenha?: boolean; modulos?: string[] };
 class ErroAcesso extends Error { constructor(msg: string, public status = 403) { super(msg); } }
 const cacheAcesso = new Map<string, { quando: number; acesso: Acesso }>();
 
@@ -101,11 +101,12 @@ async function obterAcesso(req: Request): Promise<Acesso> {
     const adm = clienteAcesso();
     const { data, error } = await adm.auth.getUser(jwt);
     if (error || !data?.user) throw new ErroAcesso('Sua sessão expirou. Entre de novo.', 401);
-    const { data: p, error: e2 } = await adm.from('usuarios_painel').select('nome, papel, lojas, ativo, trocar_senha').eq('user_id', data.user.id).maybeSingle();
+    const { data: p, error: e2 } = await adm.from('usuarios_painel').select('*').eq('user_id', data.user.id).maybeSingle();
     if (e2) throw new ErroAcesso(`Erro ao ler o perfil do usuário: ${e2.message}`, 500);
     if (!p || !p.ativo) throw new ErroAcesso('Seu usuário não tem acesso ao painel. Fale com o administrador.', 403);
-    const papel = (['admin', 'equipe', 'franqueado'].includes(p.papel) ? p.papel : 'franqueado') as Acesso['papel'];
-    const acesso: Acesso = { tipo: 'usuario', userId: data.user.id, email: data.user.email ?? '', nome: p.nome || data.user.email || 'usuário', papel, lojas: p.lojas ?? [], todas: papel !== 'franqueado', trocarSenha: !!p.trocar_senha };
+    const papel = (['admin', 'equipe', 'franqueado', 'colaborador'].includes(p.papel) ? p.papel : 'franqueado') as Acesso['papel'];
+    const acesso: Acesso = { tipo: 'usuario', userId: data.user.id, email: data.user.email ?? '', nome: p.nome || data.user.email || 'usuário', papel, lojas: p.lojas ?? [], todas: papel === 'admin' || papel === 'equipe', trocarSenha: !!p.trocar_senha };
+    if (papel === 'colaborador') acesso.modulos = ['inicio', ...(Array.isArray(p.modulos) ? p.modulos.map(String) : [])];
     cacheAcesso.set(jwt, { quando: Date.now(), acesso });
     return acesso;
   }
@@ -1170,6 +1171,14 @@ serve(async (req) => {
     const body = await req.json().catch(() => ({}));
     const modulo = String(body.modulo ?? "");
     if (acesso.trocarSenha) throw new ErroAcesso("Troque a senha temporária antes de continuar.", 403);
+    // Colaborador do franqueado: só as telas que o franqueado liberou (o resto é negado aqui, não só escondido).
+    if (acesso.papel === "colaborador") {
+      const tem = (...m: string[]) => m.some((x) => (acesso.modulos ?? []).includes(x));
+      const acao = String(body.acao ?? "listar");
+      const ok = modulo === "recorrente" || (modulo === "metas" && acao === "listar") || (modulo === "sazonal" && tem("sazonal"))
+        || (modulo === "estoque" && tem("estoque", "central", "vendedores")) || (modulo === "financeiro" && tem("central"));
+      if (!ok) throw new ErroAcesso("Seu acesso de colaborador não inclui esta função. Fale com o franqueado da loja.", 403);
+    }
     // Franqueado: só as lojas liberadas; benchmark e cadastro de lojas são da equipe.
     if (["recorrente", "sazonal", "estoque", "financeiro"].includes(modulo)) body.lojas = lojasDoAcesso(acesso, body.lojas);
     if (modulo === "benchmark") exigirPapel(acesso, "admin", "equipe");
