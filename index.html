@@ -1079,6 +1079,12 @@
         <div><label>Ano</label><input id="mr_ano" type="number" min="2024" max="2035"></div>
         <div><label>Ajuste (%)</label><input id="mr_pct" type="number" step="1" value="10" title="Usado nos botões de preencher"></div>
         <div style="display:flex; align-items:flex-end"><label style="display:flex; gap:6px; align-items:center; width:auto; margin:0"><input type="checkbox" id="mr_soVazias" style="width:auto"> preencher só as vazias</label></div>
+        <div><label title="Para lojas sem venda no mesmo mês do ano passado">Crescimento anual p/ lojas novas (%)</label><input id="mr_pctNovas" type="number" step="1" value="10"></div>
+      </div>
+      <div class="actions" style="flex-wrap:wrap; gap:8px; margin-bottom:0">
+        <button type="button" id="mr_sugerir">Calcular meta sugerida</button>
+        <button type="button" class="secondary" id="mr_usarSug" disabled>Usar a meta sugerida</button>
+        <span class="status" style="font-size:12px">Loja com histórico: venda do mesmo mês do ano passado × o crescimento dela nos últimos 3 meses. Loja nova: média da rede nesse mês + o crescimento acima.</span>
       </div>
       <div class="actions" style="flex-wrap:wrap; gap:8px">
         <button type="button" class="secondary" id="mr_copiar">Copiar do mês anterior + ajuste</button>
@@ -7514,7 +7520,7 @@ async function carregarMetasRede() {
     const A = idx(atual), B = idx(anterior), C = idx(passado);
     const lojas = (perfilAtual?.lojas || []).slice().sort();
     _mr = { ano, mes, lojas: lojas.map(l => ({ loja: l, meta: A.get(l)?.meta ?? null, dom: !!A.get(l)?.considerar_domingo, salva: A.get(l)?.meta ?? null, salvaDom: !!A.get(l)?.considerar_domingo, anterior: B.get(l)?.meta ?? null, domAnterior: !!B.get(l)?.considerar_domingo, anoPassado: C.get(l)?.meta ?? null, vendaAP: null })) };
-    st.textContent = '';
+    st.textContent = ''; $('mr_usarSug').disabled = true;
     desenharMetasRede();
   } catch (e) { st.textContent = 'Erro: ' + e.message; }
 }
@@ -7525,10 +7531,10 @@ function desenharMetasRede() {
   const total = _mr.lojas.reduce((t, r) => t + (r.meta || 0), 0), totAnt = _mr.lojas.reduce((t, r) => t + (r.anterior || 0), 0);
   const mudou = r => (r.meta ?? null) !== (r.salva ?? null) || r.dom !== r.salvaDom;
   const nMud = _mr.lojas.filter(mudou).length, nVaz = _mr.lojas.filter(r => r.meta == null).length;
-  const temVenda = _mr.lojas.some(r => r.vendaAP != null);
+  const temVenda = _mr.lojas.some(r => r.vendaAP != null), temSug = _mr.lojas.some(r => r.sug != null);
   $('mr_tabela').innerHTML = `<div style="display:flex; gap:24px; flex-wrap:wrap; margin-bottom:8px; font-size:13px"><span>Meta da rede: <b>${esc(fmtMoeda(total))}</b></span><span>${antRot}: ${esc(fmtMoeda(totAnt))}${totAnt ? ` (${total >= totAnt ? '+' : ''}${fmtNum(Math.round((total / totAnt - 1) * 100))}%)` : ''}</span>${nVaz ? `<span style="color:#b7791f">${nVaz} loja(s) sem meta</span>` : ''}${nMud ? `<span style="color:#2f6b3f">${nMud} alteração(ões) não salva(s)</span>` : ''}</div>
-    <table class="no-tools"><thead><tr><th>Loja</th><th class="num">Meta</th><th title="Loja abre aos domingos">Domingo</th><th class="num">Meta ${antRot}</th><th class="num">Meta ${apRot}</th>${temVenda ? `<th class="num">Venda ${apRot}</th>` : ''}</tr></thead><tbody>
-    ${_mr.lojas.map((r, i) => `<tr style="${mudou(r) ? 'background:rgba(47,107,63,.07)' : ''}"><td>${esc(r.loja)}</td><td class="num"><input data-mr-meta="${i}" value="${r.meta != null ? esc(fmtNum(r.meta)) : ''}" placeholder="—" style="width:120px; text-align:right"></td><td style="text-align:center"><input type="checkbox" data-mr-dom="${i}" ${r.dom ? 'checked' : ''} style="width:auto"></td><td class="num">${r.anterior != null ? esc(fmtMoeda(r.anterior)) : '—'}</td><td class="num">${r.anoPassado != null ? esc(fmtMoeda(r.anoPassado)) : '—'}</td>${temVenda ? `<td class="num">${r.vendaAP != null ? esc(fmtMoeda(r.vendaAP)) : '—'}</td>` : ''}</tr>`).join('')}
+    <table class="no-tools"><thead><tr><th>Loja</th><th class="num">Meta</th>${temSug ? '<th class="num">Meta sugerida</th><th>Como foi calculada</th>' : ''}<th title="Loja abre aos domingos">Domingo</th><th class="num">Meta ${antRot}</th><th class="num">Meta ${apRot}</th>${temVenda ? `<th class="num">Venda ${apRot}</th>` : ''}</tr></thead><tbody>
+    ${_mr.lojas.map((r, i) => `<tr style="${mudou(r) ? 'background:rgba(47,107,63,.07)' : ''}"><td>${esc(r.loja)}</td><td class="num"><input data-mr-meta="${i}" value="${r.meta != null ? esc(fmtNum(r.meta)) : ''}" placeholder="—" style="width:120px; text-align:right"></td>${temSug ? `<td class="num">${r.sug != null ? `<b>${esc(fmtMoeda(r.sug))}</b>` : '—'}</td><td style="font-size:12px; color:var(--muted); max-width:340px">${esc(r.sugComo || '')}</td>` : ''}<td style="text-align:center"><input type="checkbox" data-mr-dom="${i}" ${r.dom ? 'checked' : ''} style="width:auto"></td><td class="num">${r.anterior != null ? esc(fmtMoeda(r.anterior)) : '—'}</td><td class="num">${r.anoPassado != null ? esc(fmtMoeda(r.anoPassado)) : '—'}</td>${temVenda ? `<td class="num">${r.vendaAP != null ? esc(fmtMoeda(r.vendaAP)) : '—'}</td>` : ''}</tr>`).join('')}
     </tbody></table>`;
   $('mr_tabela').querySelectorAll('[data-mr-meta]').forEach(inp => inp.addEventListener('change', () => { const r = _mr.lojas[+inp.dataset.mrMeta]; r.meta = _mrNum(inp.value); desenharMetasRede(); }));
   $('mr_tabela').querySelectorAll('[data-mr-dom]').forEach(c => c.addEventListener('change', () => { _mr.lojas[+c.dataset.mrDom].dom = c.checked; desenharMetasRede(); }));
@@ -7538,6 +7544,49 @@ function _mrAplicar(fn) {
   for (const r of _mr.lojas) { if (so && r.meta != null) continue; const v = fn(r); if (v != null && Number.isFinite(v)) { r.meta = _mrArred(v); n++; } }
   desenharMetasRede(); return n;
 }
+// ---- Meta sugerida ----
+const _mrFat = new Map(); // "LOJA|AAAA-MM" -> faturamento
+async function _mrFatMes(loja, mes) {
+  const k = loja + '|' + mes; if (_mrFat.has(k)) return _mrFat.get(k);
+  let v = null; for (let t = 0; t < 2 && v == null; t++) { try { v = (await chamarEdge({ modulo: 'fornecedores', acao: 'fatMensal', loja, mes }, EDGE_COMPRAS_URL)).faturamento ?? 0; } catch { } }
+  _mrFat.set(k, v); return v;
+}
+$('mr_sugerir').addEventListener('click', async ev => {
+  if (!_mr) return; const st = $('mr_status'), pad = x => String(x).padStart(2, '0'), ym = (a, m) => `${a}-${pad(m)}`;
+  ev.target.disabled = true;
+  try {
+    const mesAP = ym(_mr.ano - 1, _mr.mes);
+    // últimos 3 meses fechados (antes do mês atual) e os mesmos do ano anterior
+    const h = new Date(Date.now() - 3 * 3600e3); let a = h.getUTCFullYear(), m = h.getUTCMonth() + 1; const rec = [];
+    for (let i = 0; i < 3; i++) { m--; if (m < 1) { m = 12; a--; } rec.unshift([a, m]); }
+    const recentes = rec.map(([x, y]) => ym(x, y)), anteriores = rec.map(([x, y]) => ym(x - 1, y));
+    const tarefas = []; for (const r of _mr.lojas) for (const mm of [mesAP, ...recentes, ...anteriores]) tarefas.push([r.loja, mm]);
+    let k = 0;
+    for (let i = 0; i < tarefas.length; i += 6) {
+      await Promise.all(tarefas.slice(i, i + 6).map(([l, mm]) => _mrFatMes(l, mm)));
+      k = Math.min(tarefas.length, i + 6); st.textContent = `Lendo o faturamento das lojas… ${k}/${tarefas.length} (fica guardado: da próxima vez é na hora)`;
+    }
+    const f = (l, mm) => _mrFat.get(l + '|' + mm) || 0;
+    const nomeMes = mm => { const [x, y] = mm.split('-'); return ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][+y - 1] + '/' + x.slice(2); };
+    const ant = [], nov = [];
+    for (const r of _mr.lojas) {
+      r.vendaAP = f(r.loja, mesAP);
+      const somaRec = recentes.reduce((t, mm) => t + f(r.loja, mm), 0), somaAnt = anteriores.reduce((t, mm) => t + f(r.loja, mm), 0);
+      const temHist = r.vendaAP > 0 && anteriores.every(mm => f(r.loja, mm) > 0) && somaRec > 0;
+      if (temHist) { r.cresc = Math.max(-0.3, Math.min(0.6, somaRec / somaAnt - 1)); ant.push(r); } else { r.cresc = null; nov.push(r); }
+    }
+    const mediaRede = ant.length ? ant.reduce((t, r) => t + r.vendaAP, 0) / ant.length : 0;
+    const crescRede = ant.length ? ant.reduce((t, r) => t + recentes.reduce((s, mm) => s + f(r.loja, mm), 0), 0) / ant.reduce((t, r) => t + anteriores.reduce((s, mm) => s + f(r.loja, mm), 0), 0) - 1 : 0;
+    const pctNovas = (+$('mr_pctNovas').value || 0) / 100, pc = x => `${x >= 0 ? '+' : ''}${fmtNum(Math.round(x * 100))}%`;
+    for (const r of ant) { r.sug = _mrArred(r.vendaAP * (1 + r.cresc)); r.sugComo = `venda ${nomeMes(mesAP)} ${fmtMoeda(r.vendaAP)} × crescimento da loja ${pc(r.cresc)} (${nomeMes(recentes[0])}–${nomeMes(recentes[2])} sobre o ano anterior)`; }
+    for (const r of nov) { r.sug = mediaRede ? _mrArred(mediaRede * (1 + pctNovas)) : null; r.sugComo = mediaRede ? `loja nova: média da rede em ${nomeMes(mesAP)} ${fmtMoeda(mediaRede)} ${pc(pctNovas)}` : 'sem base'; }
+    $('mr_usarSug').disabled = false;
+    st.textContent = `Meta sugerida calculada: ${ant.length} loja(s) com histórico (crescimento médio delas ${pc(crescRede)}) e ${nov.length} loja(s) nova(s) pela média da rede ${pc(pctNovas)}. Clique em "Usar a meta sugerida" para preencher.`;
+    desenharMetasRede();
+  } catch (e) { st.textContent = 'Erro: ' + e.message; }
+  finally { ev.target.disabled = false; }
+});
+$('mr_usarSug').addEventListener('click', () => { const n = _mrAplicar(r => r.sug); $('mr_status').textContent = `${n} meta(s) preenchida(s) pela sugestão. Ajuste o que quiser e clique em Salvar metas.`; });
 $('mr_mes').addEventListener('change', carregarMetasRede);
 $('mr_ano').addEventListener('change', carregarMetasRede);
 $('mr_copiar').addEventListener('click', () => {
@@ -7553,7 +7602,7 @@ $('mr_venda').addEventListener('click', async ev => {
   try {
     const falta = _mr.lojas.filter(r => r.vendaAP == null); let k = 0;
     for (let i = 0; i < falta.length; i += 4) {
-      await Promise.all(falta.slice(i, i + 4).map(async r => { try { const v = await chamarEdge({ modulo: 'fornecedores', acao: 'vendasLoja', loja: r.loja, de, ateVendas: ate }, EDGE_COMPRAS_URL); r.vendaAP = v.faturamento || 0; } catch { r.vendaAP = null; } }));
+      await Promise.all(falta.slice(i, i + 4).map(async r => { const v = await _mrFatMes(r.loja, de.slice(0, 7)); r.vendaAP = v; }));
       k = Math.min(falta.length, i + 4); st.textContent = `Lendo as vendas de ${pad(m)}/${a}… ${k}/${falta.length}`;
     }
     const f = 1 + (+$('mr_pct').value || 0) / 100;
