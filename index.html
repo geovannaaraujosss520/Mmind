@@ -1079,12 +1079,12 @@
         <div><label>Ano</label><input id="mr_ano" type="number" min="2024" max="2035"></div>
         <div><label>Ajuste (%)</label><input id="mr_pct" type="number" step="1" value="10" title="Usado nos botões de preencher"></div>
         <div style="display:flex; align-items:flex-end"><label style="display:flex; gap:6px; align-items:center; width:auto; margin:0"><input type="checkbox" id="mr_soVazias" style="width:auto"> preencher só as vazias</label></div>
-        <div><label title="Para lojas sem venda no mesmo mês do ano passado">Crescimento anual p/ lojas novas (%)</label><input id="mr_pctNovas" type="number" step="1" value="10"></div>
+        <div><label title="Lojas sem venda no mesmo mês do ano passado: crescimento esperado por mês até o mês da meta">Maturação loja nova (% ao mês)</label><input id="mr_pctNovas" type="number" step="0.5" value="4"></div>
       </div>
       <div class="actions" style="flex-wrap:wrap; gap:8px; margin-bottom:0">
         <button type="button" id="mr_sugerir">Calcular meta sugerida</button>
         <button type="button" class="secondary" id="mr_usarSug" disabled>Usar a meta sugerida</button>
-        <span class="status" style="font-size:12px">Loja com histórico: venda do mesmo mês do ano passado × o crescimento dela nos últimos 3 meses. Loja nova: média da rede nesse mês + o crescimento acima.</span>
+        <span class="status" style="font-size:12px">Com histórico: venda do mesmo mês do ano passado × crescimento da loja (60% últimos 12 meses + 40% últimos 3; entre −15% e +35%). Nova: ritmo dos últimos 3 meses × sazonalidade da rede × maturação, com teto na média da rede e piso no ritmo atual.</span>
       </div>
       <div class="actions" style="flex-wrap:wrap; gap:8px">
         <button type="button" class="secondary" id="mr_copiar">Copiar do mês anterior + ajuste</button>
@@ -7555,33 +7555,57 @@ $('mr_sugerir').addEventListener('click', async ev => {
   if (!_mr) return; const st = $('mr_status'), pad = x => String(x).padStart(2, '0'), ym = (a, m) => `${a}-${pad(m)}`;
   ev.target.disabled = true;
   try {
-    const mesAP = ym(_mr.ano - 1, _mr.mes);
-    // últimos 3 meses fechados (antes do mês atual) e os mesmos do ano anterior
-    const h = new Date(Date.now() - 3 * 3600e3); let a = h.getUTCFullYear(), m = h.getUTCMonth() + 1; const rec = [];
-    for (let i = 0; i < 3; i++) { m--; if (m < 1) { m = 12; a--; } rec.unshift([a, m]); }
-    const recentes = rec.map(([x, y]) => ym(x, y)), anteriores = rec.map(([x, y]) => ym(x - 1, y));
-    const tarefas = []; for (const r of _mr.lojas) for (const mm of [mesAP, ...recentes, ...anteriores]) tarefas.push([r.loja, mm]);
-    let k = 0;
-    for (let i = 0; i < tarefas.length; i += 6) {
-      await Promise.all(tarefas.slice(i, i + 6).map(([l, mm]) => _mrFatMes(l, mm)));
-      k = Math.min(tarefas.length, i + 6); st.textContent = `Lendo o faturamento das lojas… ${k}/${tarefas.length} (fica guardado: da próxima vez é na hora)`;
-    }
-    const f = (l, mm) => _mrFat.get(l + '|' + mm) || 0;
+    const diasMes = mm => { const [a, m] = mm.split('-').map(Number); return new Date(Date.UTC(a, m, 0)).getUTCDate(); };
     const nomeMes = mm => { const [x, y] = mm.split('-'); return ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'][+y - 1] + '/' + x.slice(2); };
+    const mesAlvo = ym(_mr.ano, _mr.mes), mesAP = ym(_mr.ano - 1, _mr.mes);
+    // últimos 24 meses fechados (do mais antigo ao mais recente)
+    const h = new Date(Date.now() - 3 * 3600e3); let a = h.getUTCFullYear(), m = h.getUTCMonth() + 1; const fech = [];
+    for (let i = 0; i < 24; i++) { m--; if (m < 1) { m = 12; a--; } fech.unshift(ym(a, m)); }
+    const u12 = fech.slice(12), p12 = fech.slice(0, 12), u3 = fech.slice(21), p3 = u3.map(x => ym(+x.slice(0, 4) - 1, +x.slice(5)));
+    const meses = [...new Set([...fech, mesAP])];
+    const tarefas = []; for (const r of _mr.lojas) for (const mm of meses) tarefas.push([r.loja, mm]);
+    for (let i = 0; i < tarefas.length; i += 8) {
+      await Promise.all(tarefas.slice(i, i + 8).map(([l, mm]) => _mrFatMes(l, mm)));
+      st.textContent = `Lendo o faturamento das lojas… ${Math.min(tarefas.length, i + 8)}/${tarefas.length} (fica guardado: da próxima vez é na hora)`;
+    }
+    const f = (l, mm) => _mrFat.get(l + '|' + mm) || 0, soma = (l, ms) => ms.reduce((t, mm) => t + f(l, mm), 0);
+    const pc = x => `${x >= 0 ? '+' : ''}${fmtNum(Math.round(x * 100))}%`, LIM = [-0.15, 0.35];
     const ant = [], nov = [];
     for (const r of _mr.lojas) {
       r.vendaAP = f(r.loja, mesAP);
-      const somaRec = recentes.reduce((t, mm) => t + f(r.loja, mm), 0), somaAnt = anteriores.reduce((t, mm) => t + f(r.loja, mm), 0);
-      const temHist = r.vendaAP > 0 && anteriores.every(mm => f(r.loja, mm) > 0) && somaRec > 0;
-      if (temHist) { r.cresc = Math.max(-0.3, Math.min(0.6, somaRec / somaAnt - 1)); ant.push(r); } else { r.cresc = null; nov.push(r); }
+      if (r.vendaAP > 0 && p3.every(mm => f(r.loja, mm) > 0) && soma(r.loja, u3) > 0) ant.push(r); else nov.push(r);
     }
-    const mediaRede = ant.length ? ant.reduce((t, r) => t + r.vendaAP, 0) / ant.length : 0;
-    const crescRede = ant.length ? ant.reduce((t, r) => t + recentes.reduce((s, mm) => s + f(r.loja, mm), 0), 0) / ant.reduce((t, r) => t + anteriores.reduce((s, mm) => s + f(r.loja, mm), 0), 0) - 1 : 0;
-    const pctNovas = (+$('mr_pctNovas').value || 0) / 100, pc = x => `${x >= 0 ? '+' : ''}${fmtNum(Math.round(x * 100))}%`;
-    for (const r of ant) { r.sug = _mrArred(r.vendaAP * (1 + r.cresc)); r.sugComo = `venda ${nomeMes(mesAP)} ${fmtMoeda(r.vendaAP)} × crescimento da loja ${pc(r.cresc)} (${nomeMes(recentes[0])}–${nomeMes(recentes[2])} sobre o ano anterior)`; }
-    for (const r of nov) { r.sug = mediaRede ? _mrArred(mediaRede * (1 + pctNovas)) : null; r.sugComo = mediaRede ? `loja nova: média da rede em ${nomeMes(mesAP)} ${fmtMoeda(mediaRede)} ${pc(pctNovas)}` : 'sem base'; }
+    // lojas com histórico: 60% crescimento de 12 meses + 40% de 3 meses (só 3 meses se não houver 24 meses de venda)
+    for (const r of ant) {
+      const g3 = soma(r.loja, u3) / soma(r.loja, p3) - 1;
+      const tem24 = fech.every(mm => f(r.loja, mm) > 0), g12 = tem24 ? soma(r.loja, u12) / soma(r.loja, p12) - 1 : null;
+      const bruto = g12 != null ? 0.6 * g12 + 0.4 * g3 : g3, g = Math.max(LIM[0], Math.min(LIM[1], bruto));
+      r.cresc = g; r.sug = _mrArred(r.vendaAP * (1 + g));
+      r.sugComo = `venda ${nomeMes(mesAP)} ${fmtMoeda(r.vendaAP)} × crescimento ${pc(g)}` + (g12 != null ? ` (12 meses ${pc(g12)} · 3 meses ${pc(g3)})` : ` (3 meses ${pc(g3)}; menos de 2 anos de venda)`) + (g !== bruto ? ` · limitado de ${pc(bruto)}` : '');
+    }
+    const mediaSugAnt = ant.length ? ant.reduce((t, r) => t + r.sug, 0) / ant.length : null;
+    // lojas novas: ritmo dos últimos 3 meses fechados (sem o mês da inauguração) × sazonalidade da rede × maturação ao mês
+    const mat = (+$('mr_pctNovas').value || 0) / 100;
+    for (const r of nov) {
+      const abertura = fech.find(mm => f(r.loja, mm) > 0);
+      const base = fech.filter(mm => abertura && mm > abertura && f(r.loja, mm) > 0).slice(-3);
+      r.cresc = null;
+      if (base.length < 2) { r.sug = null; r.sugComo = abertura ? 'menos de 60 dias de venda: defina à mão' : 'sem venda registrada: defina à mão'; continue; }
+      const diasBase = base.reduce((t, mm) => t + diasMes(mm), 0), ritmoDia = soma(r.loja, base) / diasBase;
+      const baseAP = base.map(mm => ym(+mm.slice(0, 4) - 1, +mm.slice(5)));
+      const redeAlvo = ant.reduce((t, x) => t + x.vendaAP, 0) / diasMes(mesAP), redeBase = ant.reduce((t, x) => t + soma(x.loja, baseAP), 0) / baseAP.reduce((t, mm) => t + diasMes(mm), 0);
+      const saz = ant.length && redeBase > 0 && ant.every(x => baseAP.every(mm => f(x.loja, mm) >= 0)) ? redeAlvo / redeBase : 1;
+      const gap = Math.max(1, (_mr.ano - +base[base.length - 1].slice(0, 4)) * 12 + (_mr.mes - +base[base.length - 1].slice(5)));
+      const piso = ritmoDia * diasMes(mesAlvo);
+      let v = piso * saz * Math.pow(1 + mat, gap), limitado = '';
+      if (mediaSugAnt && v > mediaSugAnt) { v = mediaSugAnt; limitado = ' · limitado à média da rede'; }
+      if (v < piso) { v = piso; limitado = ' · piso: ritmo atual'; }
+      r.sug = _mrArred(v);
+      r.sugComo = `loja nova: ritmo ${nomeMes(base[0])}–${nomeMes(base[base.length - 1])} ${fmtMoeda(ritmoDia)}/dia × ${diasMes(mesAlvo)} dias = ${fmtMoeda(piso)} × sazonalidade da rede ${fmtNum(Math.round(saz * 100) / 100)} × maturação ${pc(Math.pow(1 + mat, gap) - 1)}${limitado}`;
+    }
     $('mr_usarSug').disabled = false;
-    st.textContent = `Meta sugerida calculada: ${ant.length} loja(s) com histórico (crescimento médio delas ${pc(crescRede)}) e ${nov.length} loja(s) nova(s) pela média da rede ${pc(pctNovas)}. Clique em "Usar a meta sugerida" para preencher.`;
+    const cm = ant.length ? ant.reduce((t, r) => t + r.cresc, 0) / ant.length : 0;
+    st.textContent = `Meta sugerida calculada: ${ant.length} loja(s) com histórico (crescimento médio ${pc(cm)}) e ${nov.length} loja(s) nova(s) pelo próprio ritmo. Clique em "Usar a meta sugerida" para preencher.`;
     desenharMetasRede();
   } catch (e) { st.textContent = 'Erro: ' + e.message; }
   finally { ev.target.disabled = false; }
