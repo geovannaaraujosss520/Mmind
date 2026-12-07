@@ -1083,6 +1083,12 @@
       <div class="actions"><button id="usr_criar">Criar usuário</button><span class="status" id="usr_status"></span></div>
       <div id="usr_resultado"></div>
     </div>
+    <div class="panel">
+      <div style="font-size:14px; font-weight:650; margin-bottom:6px">Criar vários acessos de uma vez</div>
+      <div class="sub" style="max-width:none; font-size:12.5px">Planilha (.xlsx) com as colunas <b>Nome</b>, <b>E-mail</b> e <b>Lojas</b> (nomes como no painel, separados por vírgula; ex.: SSS NATAL, SSS BAURU). Opcional: <b>Papel</b> (franqueado, equipe ou administrador — vazio = franqueado). <a href="#" id="usr_modelo">Baixar modelo com as lojas</a>.</div>
+      <div class="actions" style="margin-top:8px"><label class="secondary" style="cursor:pointer; padding:7px 12px; border:1px solid var(--line); border-radius:10px; margin:0; width:auto">Escolher planilha<input id="usr_lote_arq" type="file" accept=".xlsx" style="display:none"></label><span class="status" id="usr_lote_status"></span></div>
+      <div id="usr_lote_prev"></div>
+    </div>
     <div class="panel" id="usr_loginInfo"></div>
     <div class="subsecao-titulo">Usuários cadastrados</div>
     <div class="panel" style="overflow-x:auto" id="usr_lista"><div class="empty">Carregando…</div></div>
@@ -7464,6 +7470,65 @@ $('usr_criar').addEventListener('click', async ev => {
   } catch (e) { st.textContent = 'Erro: ' + e.message; }
   finally { ev.target.disabled = false; }
 });
+
+// ---- Criar vários acessos (planilha) ----
+let _usrLote = null;
+$('usr_modelo').addEventListener('click', e => {
+  e.preventDefault();
+  const lojas = perfilAtual?.lojas || [];
+  baixarXlsx('modelo-acessos-franqueados.xlsx', [
+    { nome: 'Acessos', colunas: [{ titulo: 'Nome' }, { titulo: 'E-mail' }, { titulo: 'Lojas' }, { titulo: 'Papel' }], linhas: [['Maria Silva', 'maria@exemplo.com', lojas[0] || 'SSS NATAL', 'franqueado']] },
+    { nome: 'Lojas do painel', colunas: [{ titulo: 'Loja' }], linhas: lojas.map(l => [l]) },
+  ]);
+});
+$('usr_lote_arq').addEventListener('change', async e => {
+  const arq = e.target.files[0]; e.target.value = ''; if (!arq) return;
+  const st = $('usr_lote_status'), box = $('usr_lote_prev'); box.innerHTML = '';
+  try {
+    st.textContent = 'Lendo…';
+    const linhas = (await lerPlanilha(arq)).flatMap(a => a.linhas);
+    const validas = new Map((perfilAtual?.lojas || []).map(l => [l.toUpperCase().replace(/\s+/g, ' ').trim(), l]));
+    const existentes = new Set(); try { const d = await chamarEdge({ modulo: 'usuarios', acao: 'listar' }, EDGE_COMPRAS_URL); d.usuarios.forEach(u => existentes.add(String(u.email).toLowerCase())); } catch { }
+    const papelDe = t => { t = String(t || '').toLowerCase(); return t.startsWith('admin') ? 'admin' : t.startsWith('equipe') ? 'equipe' : 'franqueado'; };
+    _usrLote = linhas.map(l => {
+      const nome = campo(l, 'NOME').trim(), email = campo(l, 'E MAIL', 'EMAIL').trim().toLowerCase(), papel = papelDe(campo(l, 'PAPEL'));
+      const pedidas = campo(l, 'LOJAS', 'LOJA').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+      const lojas = [], erros = [];
+      for (const x of pedidas) { let k = x.toUpperCase().replace(/\s+/g, ' '); if (!validas.has(k) && validas.has('SSS ' + k)) k = 'SSS ' + k; if (validas.has(k)) lojas.push(validas.get(k)); else erros.push(`loja "${x}" não existe`); }
+      if (!nome) erros.push('sem nome');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) erros.push('e-mail inválido');
+      if (papel === 'franqueado' && !lojas.length) erros.push('sem loja');
+      const jaExiste = existentes.has(email);
+      return { nome, email, papel, lojas: papel === 'franqueado' ? lojas : [], erros, jaExiste };
+    }).filter(r => r.nome || r.email);
+    const ok = _usrLote.filter(r => !r.erros.length && !r.jaExiste);
+    st.textContent = `${_usrLote.length} linha(s): ${ok.length} prontas para criar${_usrLote.length - ok.length ? `, ${_usrLote.length - ok.length} com problema ou já cadastradas` : ''}.`;
+    box.innerHTML = `<div style="overflow-x:auto; margin-top:10px"><table class="no-tools"><thead><tr><th>Nome</th><th>E-mail</th><th>Papel</th><th>Lojas</th><th>Situação</th></tr></thead><tbody>${_usrLote.map(r => `<tr><td>${esc(r.nome)}</td><td>${esc(r.email)}</td><td>${esc(ROTULO_PAPEL[r.papel] || r.papel)}</td><td>${esc(r.lojas.join(', '))}</td><td>${r.erros.length ? `<span style="color:#a33">${esc(r.erros.join('; '))}</span>` : r.jaExiste ? '<span style="color:var(--muted)">já tem acesso — não será criado</span>' : '✓ pronto'}</td></tr>`).join('')}</tbody></table></div>
+      ${ok.length ? `<div class="actions"><button type="button" id="usr_lote_criar">Criar ${ok.length} acesso(s)</button><span class="status">Cada pessoa recebe uma senha temporária e troca no primeiro acesso.</span></div>` : ''}`;
+    $('usr_lote_criar')?.addEventListener('click', criarAcessosLote);
+  } catch (err) { st.textContent = 'Erro: ' + err.message; }
+});
+async function criarAcessosLote(ev) {
+  const lista = (_usrLote || []).filter(r => !r.erros.length && !r.jaExiste); if (!lista.length) return;
+  if (!confirm(`Criar ${lista.length} acesso(s) agora?\n\nAs senhas temporárias aparecem só nesta tela e na planilha que você baixar — guarde a planilha em lugar seguro e apague depois de enviar.`)) return;
+  ev.target.disabled = true;
+  const st = $('usr_lote_status'), feitos = [];
+  for (const [i, r] of lista.entries()) {
+    st.textContent = `Criando ${i + 1}/${lista.length}…`;
+    try { const x = await chamarEdge({ modulo: 'usuarios', acao: 'criar', nome: r.nome, email: r.email, papel: r.papel, lojas: r.lojas }, EDGE_COMPRAS_URL); feitos.push({ ...r, senha: x.senhaTemporaria, ok: true }); }
+    catch (e) { feitos.push({ ...r, ok: false, erro: e.message }); }
+  }
+  const link = location.origin + location.pathname;
+  const msg = r => `Olá, ${r.nome.split(' ')[0]}! Seu acesso ao Insight SSS está pronto.\nEndereço: ${link}\nE-mail: ${r.email}\nSenha temporária: ${r.senha}\nNo primeiro acesso o sistema pede para você criar a sua senha.`;
+  const okN = feitos.filter(f => f.ok).length;
+  st.textContent = `✓ ${okN} acesso(s) criado(s)${feitos.length - okN ? `, ${feitos.length - okN} com erro` : ''}. Baixe a planilha com as senhas antes de sair desta tela.`;
+  $('usr_lote_prev').innerHTML = `<div class="actions"><button type="button" id="usr_lote_baixar">Baixar planilha com as senhas</button></div>
+    <div style="overflow-x:auto"><table class="no-tools"><thead><tr><th>Nome</th><th>E-mail</th><th>Senha temporária</th><th>Mensagem</th></tr></thead><tbody>${feitos.map((f, i) => `<tr><td>${esc(f.nome)}</td><td>${esc(f.email)}</td><td>${f.ok ? `<code>${esc(f.senha)}</code>` : `<span style="color:#a33">${esc(f.erro)}</span>`}</td><td>${f.ok ? `<button type="button" class="secondary" data-usr-msg="${i}">Copiar mensagem</button>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  $('usr_lote_prev').querySelectorAll('[data-usr-msg]').forEach(b => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(msg(feitos[+b.dataset.usrMsg])); b.textContent = 'Copiada ✓'; } catch { prompt('Copie a mensagem:', msg(feitos[+b.dataset.usrMsg])); } }));
+  $('usr_lote_baixar').addEventListener('click', () => baixarXlsx('acessos-criados.xlsx', [{ nome: 'Acessos', colunas: [{ titulo: 'Nome' }, { titulo: 'E-mail' }, { titulo: 'Lojas' }, { titulo: 'Senha temporária' }, { titulo: 'Mensagem para enviar' }, { titulo: 'Situação' }],
+    linhas: feitos.map(f => [f.nome, f.email, f.lojas.join(', '), f.ok ? f.senha : '', f.ok ? msg(f) : '', f.ok ? 'criado' : 'erro: ' + f.erro]) }]));
+  _usrLote = null; carregarUsuarios();
+}
 
 iniciarAcesso();
 

@@ -298,3 +298,8 @@ Link "Demonstração" no canto do usuário (só administrador). Escolhe uma loja
 ### Pedidos parados na Central (04/12/2026)
 - Pedido sem envio/faturamento/finalização registrado há mais de 90 dias conta como chegado (data do pedido + 30 dias) para o giro e o "não vendido" (`dataChegada`, `PARADO_DIAS`).
 - **Rede → Pedidos parados na Central** (admin/equipe): lista esses pedidos dos últimos 13 meses (ação `pedidosParados`, mês a mês), com loja, fornecedor, situação, dias sem mudar e valor; "conferido" no navegador; planilha para baixar.
+
+### Usuários — criar vários acessos (07/12/2026)
+- Administração → Usuários → "Criar vários acessos de uma vez": planilha com Nome, E-mail, Lojas (e Papel opcional). Mostra a conferência (loja inexistente, e-mail inválido, já cadastrado) antes de criar; cria um a um pela ação `criar` existente.
+- No fim, mostra as senhas temporárias, botão "Copiar mensagem" (endereço + e-mail + senha) e a planilha "acessos-criados.xlsx". As senhas só existem no navegador de quem criou.
+- "Baixar modelo com as lojas" gera a planilha modelo com a lista de lojas do painel.
