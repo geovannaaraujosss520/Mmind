@@ -499,6 +499,28 @@ async function moduloFornecedores(body: any, a: Acesso) {
 
   // Vendas de uma loja num trecho de datas (o painel pede em trechos de até 31 dias para não passar do limite de CPU),
   // somadas por produto: [produtoId, descricao, codigoSistema, codigoInterno, qtd, faturamento, custo]
+  // Faturamento de um mês fechado de uma loja (guardado: mês fechado não muda). Para a meta sugerida.
+  if (acao === 'fatMensal') {
+    const loja = String(body.loja ?? ''), mes = String(body.mes ?? '');
+    if (!/^\d{4}-\d{2}$/.test(mes)) throw new Error('Mês inválido (use AAAA-MM).');
+    const tokens = await getLojasTokens();
+    if (!tokens[loja]) throw new Error('Loja inválida.');
+    const fechado = mes < hojeIso.slice(0, 7), chave = `fat_mensal:${loja}:${mes}`;
+    if (fechado) { const { data } = await sb().from('painel_cache').select('dados').eq('chave', chave).maybeSingle(); if (data?.dados?.faturamento != null) return { loja, mes, ...data.dados, doCache: true }; }
+    const [y, m] = mes.split('-').map(Number);
+    const ini = new Date(Date.UTC(y, m - 1, 1, 12)), fimMes = new Date(Date.UTC(y, m, 0, 12)), hoje = new Date(hojeIso + 'T12:00:00Z');
+    if (ini > hoje) return { loja, mes, faturamento: 0, vendas: 0 };
+    const fim = fimMes > hoje ? hoje : fimMes;
+    let faturamento = 0, vendas = 0;
+    await buscarSaidasParalelo(Deno.env.get('VAREJONLINE_API_BASE')!, tokens[loja], ini, fim, (sd) => {
+      if (!ehVenda(sd)) return; vendas++;
+      for (const it of sd.mercadorias ?? []) faturamento += Number(it.valorTotal ?? 0);
+    });
+    const dados = { faturamento: r2(faturamento), vendas };
+    if (fechado) await sb().from('painel_cache').upsert({ chave, dados, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
+    return { loja, mes, ...dados };
+  }
+
   if (acao === 'vendasLoja') {
     const loja = String(body.loja ?? '');
     const tokens = await getLojasTokens();
