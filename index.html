@@ -647,6 +647,7 @@
     <div class="nav-menu">
       <div class="nav-item" data-view="lojas"><span class="dot"></span> Lojas</div>
       <div class="nav-item" data-view="usuarios"><span class="dot"></span> Usuários</div>
+      <div class="nav-item" data-view="colaboradores"><span class="dot"></span> Meus colaboradores</div>
       <div class="nav-item" data-view="metasrede"><span class="dot"></span> Metas da rede</div>
     </div>
   </div>
@@ -1103,28 +1104,38 @@
     <header class="view-header">
       <h1>Usuários</h1>
       <div class="sub">Quem entra no Insight e o que cada um vê.</div>
-      <details class="como-funciona"><summary>Como funciona</summary><div>Quem entra no painel e o que vê. <strong>Administrador</strong>: tudo, inclusive usuários e lojas. <strong>Equipe</strong>: a rede toda (compras, pedidos, vínculos, financeiro, benchmark). <strong>Franqueado</strong>: só as lojas marcadas — inclusive aprovar e enviar os pedidos delas.</div></details>
+      <details class="como-funciona"><summary>Como funciona</summary><div>Quem entra no painel e o que vê. <strong>Administrador</strong>: tudo, inclusive usuários e lojas. <strong>Equipe</strong>: a rede toda (compras, pedidos, vínculos, financeiro, benchmark). <strong>Franqueado</strong>: só as lojas marcadas — inclusive aprovar e enviar os pedidos delas. <strong>Colaborador do franqueado</strong>: só as lojas marcadas e só as telas liberadas; o franqueado escolhe as telas em Meus colaboradores. Nunca vê DRE, financeiro da rede nem telas da franqueadora.</div></details>
     </header>
     <div class="panel">
       <div style="font-size:14px; font-weight:650; margin-bottom:10px">Novo usuário</div>
       <div class="grid">
         <div><label>Nome</label><input id="usr_nome" placeholder="Nome e sobrenome"></div>
         <div><label>E-mail</label><input id="usr_email" type="email" placeholder="email@exemplo.com"></div>
-        <div><label>Papel</label><select id="usr_papel"><option value="franqueado">Franqueado</option><option value="equipe">Equipe</option><option value="admin">Administrador</option></select></div>
+        <div><label>Papel</label><select id="usr_papel"><option value="franqueado">Franqueado</option><option value="colaborador">Colaborador do franqueado</option><option value="equipe">Equipe</option><option value="admin">Administrador</option></select></div>
       </div>
-      <div id="usr_lojasBox" style="margin-top:12px"><label>Lojas do franqueado</label><div class="lojas-check" id="usr_lojas"></div></div>
+      <div id="usr_lojasBox" style="margin-top:12px"><label id="usr_lojasRot">Lojas do franqueado</label><div class="lojas-check" id="usr_lojas"></div></div>
+      <div id="usr_modsBox" style="margin-top:12px; display:none"><label>Telas que o colaborador vê</label><div class="lojas-check" id="usr_mods"></div><div style="font-size:12px; color:var(--muted); margin-top:4px">O franqueado pode mudar depois, em Meus colaboradores.</div></div>
       <div class="actions"><button id="usr_criar">Criar usuário</button><span class="status" id="usr_status"></span></div>
       <div id="usr_resultado"></div>
     </div>
     <div class="panel">
       <div style="font-size:14px; font-weight:650; margin-bottom:6px">Criar vários acessos de uma vez</div>
-      <div class="sub" style="max-width:none; font-size:12.5px">Planilha (.xlsx) com as colunas <b>Nome</b>, <b>E-mail</b> e <b>Lojas</b> (nomes como no painel, separados por vírgula; ex.: SSS NATAL, SSS BAURU). Opcional: <b>Papel</b> (franqueado, equipe ou administrador — vazio = franqueado). <a href="#" id="usr_modelo">Baixar modelo com as lojas</a>.</div>
+      <div class="sub" style="max-width:none; font-size:12.5px">Planilha (.xlsx) com as colunas <b>Nome</b>, <b>E-mail</b> e <b>Lojas</b> (nomes como no painel, separados por vírgula; ex.: SSS NATAL, SSS BAURU). Opcional: <b>Papel</b> (franqueado, colaborador, equipe ou administrador — vazio = franqueado). Colaborador entra com Início, Clientes e Equipe; o franqueado ajusta depois. <a href="#" id="usr_modelo">Baixar modelo com as lojas</a>.</div>
       <div class="actions" style="margin-top:8px"><label class="secondary" style="cursor:pointer; padding:7px 12px; border:1px solid var(--line); border-radius:10px; margin:0; width:auto">Escolher planilha<input id="usr_lote_arq" type="file" accept=".xlsx" style="display:none"></label><span class="status" id="usr_lote_status"></span></div>
       <div id="usr_lote_prev"></div>
     </div>
     <div class="panel" id="usr_loginInfo"></div>
     <div class="subsecao-titulo">Usuários cadastrados</div>
     <div class="panel" style="overflow-x:auto" id="usr_lista"><div class="empty">Carregando…</div></div>
+  </div>
+
+  <div class="view" id="view-colaboradores">
+    <header class="view-header">
+      <h1>Meus colaboradores</h1>
+      <div class="sub">Escolha as telas que cada colaborador da sua loja pode ver.</div>
+      <details class="como-funciona"><summary>Como funciona</summary><div>Quem cria o acesso do colaborador é a franqueadora: peça a ela com o nome, o e-mail e a loja. Depois o acesso aparece aqui, e você marca as telas que ele pode ver. O colaborador vê só a sua loja e nunca vê DRE nem o financeiro. O Início fica sempre liberado.</div></details>
+    </header>
+    <div class="panel" style="overflow-x:auto" id="col_lista"><div class="empty">Carregando…</div></div>
   </div>
 
   <div class="view" id="view-lojas">
@@ -7150,7 +7161,13 @@ async function irParaVinculo(loja, produtoId, descricao) {
 // LOGIN POR USUÁRIO (Supabase Auth) + perfis
 // =====================================================================
 let sbAuth = null, perfilAtual = null, modoSenhaTime = false, loginObrigatorio = false;
-const ROTULO_PAPEL = { admin: 'Administrador', equipe: 'Equipe', franqueado: 'Franqueado' };
+const ROTULO_PAPEL = { admin: 'Administrador', equipe: 'Equipe', franqueado: 'Franqueado', colaborador: 'Colaborador' };
+// Telas que o franqueado pode liberar para o colaborador (o servidor bloqueia o resto)
+const MODULOS_COLAB = [['inicio', 'Início'], ['central', 'Central de Decisão'], ['pedido', 'Pedido Central'], ['recorrente', 'Compra Recorrente'], ['sazonal', 'Compra Sazonal'], ['estoque', 'Estoque'], ['comparativo', 'Comparativo'], ['clientes', 'Clientes'], ['vendedores', 'Equipe']];
+const MODULOS_COLAB_PADRAO = ['inicio', 'clientes', 'vendedores'];
+function modsCheckHTML(sel, prefixo) { return MODULOS_COLAB.map(([k, n]) => `<label><input type="checkbox" data-${prefixo}-mod value="${k}" ${k === 'inicio' || sel.includes(k) ? 'checked' : ''} ${k === 'inicio' ? 'disabled' : ''}> ${n}</label>`).join(''); }
+const modsMarcados = (cont, prefixo) => ['inicio', ...[...cont.querySelectorAll(`[data-${prefixo}-mod]:checked`)].map(c => c.value).filter(v => v !== 'inicio')];
+const nomesMods = m => (m || []).map(k => (MODULOS_COLAB.find(x => x[0] === k) || [k, k])[1]).join(', ');
 // avisa o login quando o servidor diz que a sessão acabou
 const _fetchOriginal = window.fetch.bind(window);
 // =====================================================================
@@ -7299,14 +7316,20 @@ function aplicarPerfil(p) {
     p = { ...p, papel: 'franqueado', nome: 'Franqueado Demonstração', lojas: [DEMO_NOME] };
     if ($('btnDemo')) $('btnDemo').textContent = 'Sair da demonstração';
   }
+  // Colaborador: na tela funciona como franqueado (só as lojas dele), com menos telas
+  const colab = p.papel === 'colaborador', rotuloPapel = colab ? 'Colaborador' : (ROTULO_PAPEL[p.papel] || p.papel);
+  const modsColab = colab ? new Set(['inicio', ...(p.modulos || [])]) : null;
+  if (colab) p = { ...p, papel: 'franqueado' };
   _lojasPerfil = Array.isArray(p.lojas) ? p.lojas : [];
   { const h = new Date().getHours(), pn = String(p.nome || '').split(' ')[0]; const el = $('ini_saudacao'); if (el) el.textContent = p.tipo === 'usuario' && pn ? `${h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}, ${pn}` : ''; }
   { let pref = null; try { pref = localStorage.getItem('sss_ped_simples'); } catch { } $('ped_simples').checked = pref != null ? pref === '1' : p.papel === 'franqueado'; aplicarModoSimples(false); }
   _usuarioCache = String(p.email || p.nome || '');
   const mudouPapel = _papelAtual !== p.papel; _papelAtual = p.papel; if (mudouPapel) _inicioDados = null;
   $('usuarioNome').textContent = p.nome || '—';
-  $('usuarioPapel').textContent = p.tipo === 'senha' ? 'senha do time' : (ROTULO_PAPEL[p.papel] || p.papel) + (p.papel === 'franqueado' ? ` · ${p.lojas.length} loja(s)` : '');
-  const ocultar = new Set(p.papel === 'franqueado' ? ['benchmark', 'fornecedores', 'segurar', 'parados', 'metasrede', 'lojas', 'vinculos', 'usuarios', 'financeiro'] : p.papel === 'equipe' ? ['lojas', 'usuarios'] : []);
+  $('usuarioPapel').textContent = p.tipo === 'senha' ? 'senha do time' : rotuloPapel + (p.papel === 'franqueado' ? ` · ${p.lojas.length} loja(s)` : '');
+  const ocultar = new Set(p.papel === 'franqueado' ? ['benchmark', 'fornecedores', 'segurar', 'parados', 'metasrede', 'lojas', 'vinculos', 'usuarios', 'financeiro'] : p.papel === 'equipe' ? ['lojas', 'usuarios', 'colaboradores'] : ['colaboradores']);
+  if (colab) { ocultar.add('colaboradores'); document.querySelectorAll('.nav-item[data-view]').forEach(n => { if (!modsColab.has(n.dataset.view)) ocultar.add(n.dataset.view); }); }
+  if (_demo?.base) ocultar.add('colaboradores');
   if (p.tipo === 'senha') ocultar.delete('usuarios'); // a senha do time cria o 1º administrador
   document.querySelectorAll('.nav-item[data-view]').forEach(n => { n.style.display = ocultar.has(n.dataset.view) ? 'none' : ''; });
   marcarGrupos();
@@ -7434,11 +7457,18 @@ function caixaSenhaTemp(email, senha) {
 }
 function ligarCopiar(cont) { cont.querySelectorAll('[data-copiar-senha]').forEach(b => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(b.dataset.copiarSenha); b.textContent = 'Copiado'; } catch { b.textContent = 'Copie manualmente'; } })); }
 
-$('usr_papel').addEventListener('change', () => { $('usr_lojasBox').style.display = $('usr_papel').value === 'franqueado' ? '' : 'none'; });
+function usrPapelMudou() {
+  const v = $('usr_papel').value;
+  $('usr_lojasBox').style.display = v === 'franqueado' || v === 'colaborador' ? '' : 'none';
+  $('usr_lojasRot').textContent = v === 'colaborador' ? 'Loja do colaborador' : 'Lojas do franqueado';
+  $('usr_modsBox').style.display = v === 'colaborador' ? '' : 'none';
+}
+$('usr_papel').addEventListener('change', usrPapelMudou);
 document.querySelector('.nav-item[data-view="usuarios"]').addEventListener('click', carregarUsuarios);
 async function carregarUsuarios() {
   $('usr_lojas').innerHTML = lojasCheckHTML([], 'novo');
-  $('usr_lojasBox').style.display = $('usr_papel').value === 'franqueado' ? '' : 'none';
+  $('usr_mods').innerHTML = modsCheckHTML(MODULOS_COLAB_PADRAO, 'novo');
+  usrPapelMudou();
   $('usr_loginInfo').innerHTML = perfilAtual?.tipo === 'senha'
     ? `<div style="font-size:13px"><strong>Você entrou com a senha do time.</strong> Crie primeiro o <strong>seu</strong> usuário como <em>Administrador</em>, saia e entre com ele. Depois crie os demais. Quando todos tiverem login, crie no Supabase o secret <code>LOGIN_OBRIGATORIO</code> = <code>true</code> para desligar a senha do time.</div>`
     : `<div style="font-size:12.5px; color:var(--muted)">Login obrigatório: <strong>${perfilAtual?.loginObrigatorio ? 'sim — a senha do time está desligada' : 'ainda não — a senha do time continua funcionando'}</strong>.${perfilAtual?.loginObrigatorio ? '' : ' Para desligar: Supabase → Edge Functions → Secrets → <code>LOGIN_OBRIGATORIO</code> = <code>true</code>.'}</div>`;
@@ -7450,7 +7480,7 @@ async function carregarUsuarios() {
       ${d.usuarios.map(u => `<tr data-usr="${esc(u.userId)}">
         <td class="prod-name">${esc(u.nome)}</td><td style="font-size:12.5px">${esc(u.email)}</td>
         <td>${esc(ROTULO_PAPEL[u.papel] || u.papel)}</td>
-        <td class="prod-name" style="font-size:12px; max-width:260px">${u.papel === 'franqueado' ? esc(u.lojas.join(', ') || '—') : '<span style="color:var(--muted)">todas</span>'}</td>
+        <td class="prod-name" style="font-size:12px; max-width:260px">${u.papel === 'franqueado' || u.papel === 'colaborador' ? esc(u.lojas.join(', ') || '—') : '<span style="color:var(--muted)">todas</span>'}${u.papel === 'colaborador' ? `<div style="color:var(--muted); font-size:11.5px">Telas: ${esc(nomesMods(u.modulos))}</div>` : ''}</td>
         <td>${u.ativo ? (u.trocarSenha ? '<span class="tag-alto">aguardando 1º acesso</span>' : '<span class="tag-ok">ativo</span>') : '<span class="tag-risco">desativado</span>'}</td>
         <td style="font-size:12px">${u.ultimoAcesso ? new Date(u.ultimoAcesso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
         <td style="white-space:nowrap"><button class="secondary" style="padding:5px 10px; font-size:11px" data-usr-editar="${esc(u.userId)}">Editar</button>
@@ -7458,8 +7488,9 @@ async function carregarUsuarios() {
           <button class="secondary" style="padding:5px 10px; font-size:11px" data-usr-ativo="${esc(u.userId)}" data-ativo="${u.ativo ? 1 : 0}">${u.ativo ? 'Desativar' : 'Reativar'}</button></td></tr>
       <tr data-usr-form="${esc(u.userId)}" style="display:none"><td colspan="7" style="background:var(--panel-2); padding:14px">
         <div class="grid"><div><label>Nome</label><input data-ed-nome value="${esc(u.nome)}"></div>
-        <div><label>Papel</label><select data-ed-papel>${['franqueado', 'equipe', 'admin'].map(p => `<option value="${p}" ${u.papel === p ? 'selected' : ''}>${ROTULO_PAPEL[p]}</option>`).join('')}</select></div></div>
-        <div data-ed-lojasbox style="margin-top:10px; display:${u.papel === 'franqueado' ? '' : 'none'}"><label>Lojas</label><div class="lojas-check">${lojasCheckHTML(u.lojas, 'ed')}</div></div>
+        <div><label>Papel</label><select data-ed-papel>${['franqueado', 'colaborador', 'equipe', 'admin'].map(p => `<option value="${p}" ${u.papel === p ? 'selected' : ''}>${ROTULO_PAPEL[p]}</option>`).join('')}</select></div></div>
+        <div data-ed-lojasbox style="margin-top:10px; display:${u.papel === 'franqueado' || u.papel === 'colaborador' ? '' : 'none'}"><label>Lojas</label><div class="lojas-check">${lojasCheckHTML(u.lojas, 'ed')}</div></div>
+        <div data-ed-modsbox style="margin-top:10px; display:${u.papel === 'colaborador' ? '' : 'none'}"><label>Telas que o colaborador vê</label><div class="lojas-check">${modsCheckHTML(u.modulos || MODULOS_COLAB_PADRAO, 'ed')}</div></div>
         <div class="actions"><button data-ed-salvar>Salvar</button><button class="secondary" data-ed-cancelar>Cancelar</button><span class="status" data-ed-status></span></div></td></tr>
       <tr data-usr-senhabox="${esc(u.userId)}" style="display:none"><td colspan="7"></td></tr>`).join('')}
       </tbody></table>`;
@@ -7467,11 +7498,12 @@ async function carregarUsuarios() {
     box.querySelectorAll('[data-usr-editar]').forEach(b => b.addEventListener('click', () => { const f = linhaForm(b.dataset.usrEditar); f.style.display = f.style.display === 'none' ? '' : 'none'; }));
     box.querySelectorAll('[data-usr-form]').forEach(f => {
       const id = f.dataset.usrForm, st = f.querySelector('[data-ed-status]');
-      f.querySelector('[data-ed-papel]').addEventListener('change', e => { f.querySelector('[data-ed-lojasbox]').style.display = e.target.value === 'franqueado' ? '' : 'none'; });
+      f.querySelector('[data-ed-papel]').addEventListener('change', e => { const v = e.target.value; f.querySelector('[data-ed-lojasbox]').style.display = v === 'franqueado' || v === 'colaborador' ? '' : 'none'; f.querySelector('[data-ed-modsbox]').style.display = v === 'colaborador' ? '' : 'none'; });
       f.querySelector('[data-ed-cancelar]').addEventListener('click', () => { f.style.display = 'none'; });
       f.querySelector('[data-ed-salvar]').addEventListener('click', async ev => {
         ev.target.disabled = true; st.textContent = 'Salvando…';
-        try { await chamarEdge({ modulo: 'usuarios', acao: 'atualizar', userId: id, nome: f.querySelector('[data-ed-nome]').value, papel: f.querySelector('[data-ed-papel]').value, lojas: lojasMarcadas(f, 'ed') }, EDGE_COMPRAS_URL); carregarUsuarios(); }
+        const papelEd = f.querySelector('[data-ed-papel]').value;
+        try { await chamarEdge({ modulo: 'usuarios', acao: 'atualizar', userId: id, nome: f.querySelector('[data-ed-nome]').value, papel: papelEd, lojas: lojasMarcadas(f, 'ed'), ...(papelEd === 'colaborador' ? { modulos: modsMarcados(f, 'ed') } : {}) }, EDGE_COMPRAS_URL); carregarUsuarios(); }
         catch (e) { st.textContent = 'Erro: ' + e.message; ev.target.disabled = false; }
       });
     });
@@ -7492,17 +7524,42 @@ async function carregarUsuarios() {
 }
 $('usr_criar').addEventListener('click', async ev => {
   const st = $('usr_status'), out = $('usr_resultado');
-  const papel = $('usr_papel').value, lojas = papel === 'franqueado' ? lojasMarcadas($('usr_lojas'), 'novo') : [];
+  const papel = $('usr_papel').value, daLoja = papel === 'franqueado' || papel === 'colaborador', lojas = daLoja ? lojasMarcadas($('usr_lojas'), 'novo') : [];
   if (!$('usr_nome').value.trim() || !$('usr_email').value.trim()) { st.textContent = 'Preencha nome e e-mail.'; return; }
-  if (papel === 'franqueado' && !lojas.length) { st.textContent = 'Marque pelo menos uma loja.'; return; }
+  if (daLoja && !lojas.length) { st.textContent = 'Marque pelo menos uma loja.'; return; }
   ev.target.disabled = true; st.textContent = 'Criando…'; out.innerHTML = '';
   try {
-    const r = await chamarEdge({ modulo: 'usuarios', acao: 'criar', nome: $('usr_nome').value, email: $('usr_email').value, papel, lojas }, EDGE_COMPRAS_URL);
+    const r = await chamarEdge({ modulo: 'usuarios', acao: 'criar', nome: $('usr_nome').value, email: $('usr_email').value, papel, lojas, ...(papel === 'colaborador' ? { modulos: modsMarcados($('usr_modsBox'), 'novo') } : {}) }, EDGE_COMPRAS_URL);
     st.textContent = '✓ Usuário criado.'; out.innerHTML = caixaSenhaTemp(r.email, r.senhaTemporaria); ligarCopiar(out);
     $('usr_nome').value = $('usr_email').value = ''; carregarUsuarios();
   } catch (e) { st.textContent = 'Erro: ' + e.message; }
   finally { ev.target.disabled = false; }
 });
+
+// ---------- Meus colaboradores (franqueado escolhe as telas de cada colaborador) ----------
+document.querySelector('.nav-item[data-view="colaboradores"]').addEventListener('click', carregarColaboradores);
+async function carregarColaboradores() {
+  const box = $('col_lista'); box.innerHTML = '<div class="empty">Carregando…</div>';
+  try {
+    const d = await chamarEdge({ modulo: 'usuarios', acao: 'meusColaboradores' }, EDGE_COMPRAS_URL);
+    if (!d.colaboradores.length) { box.innerHTML = '<div class="empty">Nenhum colaborador nas suas lojas ainda. Peça à franqueadora para criar o acesso, informando nome, e-mail e loja.</div>'; return; }
+    box.innerHTML = d.colaboradores.map(c => `<div class="col-item" data-col="${esc(c.userId)}" style="padding:12px 0; border-bottom:1px solid var(--line)">
+      <div style="display:flex; gap:10px; align-items:baseline; flex-wrap:wrap"><strong>${esc(c.nome)}</strong><span style="font-size:12.5px; color:var(--muted)">${esc(c.email)} · ${esc(c.lojas.join(', '))}</span>
+        ${!c.ativo ? '<span class="tag-risco">desativado</span>' : c.trocarSenha ? '<span class="tag-alto">aguardando 1º acesso</span>' : ''}</div>
+      <div class="lojas-check" style="margin-top:8px">${modsCheckHTML(c.modulos, 'col')}</div>
+      <div class="actions" style="margin-top:6px"><button type="button" data-col-salvar>Salvar telas</button><span class="status" data-col-status></span></div></div>`).join('');
+    box.querySelectorAll('[data-col]').forEach(item => {
+      const st = item.querySelector('[data-col-status]');
+      item.querySelectorAll('[data-col-mod]').forEach(c => c.addEventListener('change', () => { st.textContent = 'Alterado, falta salvar.'; }));
+      item.querySelector('[data-col-salvar]').addEventListener('click', async ev => {
+        ev.target.disabled = true; st.textContent = 'Salvando…';
+        try { const r = await chamarEdge({ modulo: 'usuarios', acao: 'modulosColaborador', userId: item.dataset.col, modulos: modsMarcados(item, 'col') }, EDGE_COMPRAS_URL); st.textContent = `✓ Salvo: ${nomesMods(r.modulos)}. Vale quando o colaborador recarregar o painel.`; }
+        catch (e) { st.textContent = 'Erro: ' + e.message; }
+        finally { ev.target.disabled = false; }
+      });
+    });
+  } catch (e) { box.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
 
 // ---- Metas da rede: todas as lojas de um mês numa tela ----
 let _mr = null; // { ano, mes, lojas: [{ loja, meta, dom, salva, salvaDom, anterior, anoPassado, vendaAP }] }
@@ -7689,7 +7746,7 @@ $('usr_lote_arq').addEventListener('change', async e => {
     const linhas = (await lerPlanilha(arq)).flatMap(a => a.linhas);
     const validas = new Map((perfilAtual?.lojas || []).map(l => [l.toUpperCase().replace(/\s+/g, ' ').trim(), l]));
     const existentes = new Set(); try { const d = await chamarEdge({ modulo: 'usuarios', acao: 'listar' }, EDGE_COMPRAS_URL); d.usuarios.forEach(u => existentes.add(String(u.email).toLowerCase())); } catch { }
-    const papelDe = t => { t = String(t || '').toLowerCase(); return t.startsWith('admin') ? 'admin' : t.startsWith('equipe') ? 'equipe' : 'franqueado'; };
+    const papelDe = t => { t = String(t || '').toLowerCase(); return t.startsWith('admin') ? 'admin' : t.startsWith('equipe') ? 'equipe' : t.startsWith('colab') || t.startsWith('vendedor') ? 'colaborador' : 'franqueado'; };
     _usrLote = linhas.map(l => {
       const nome = campo(l, 'NOME').trim(), email = campo(l, 'E MAIL', 'EMAIL').trim().toLowerCase(), papel = papelDe(campo(l, 'PAPEL'));
       const pedidas = campo(l, 'LOJAS', 'LOJA').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
@@ -7697,9 +7754,10 @@ $('usr_lote_arq').addEventListener('change', async e => {
       for (const x of pedidas) { let k = x.toUpperCase().replace(/\s+/g, ' '); if (!validas.has(k) && validas.has('SSS ' + k)) k = 'SSS ' + k; if (validas.has(k)) lojas.push(validas.get(k)); else erros.push(`loja "${x}" não existe`); }
       if (!nome) erros.push('sem nome');
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) erros.push('e-mail inválido');
-      if (papel === 'franqueado' && !lojas.length) erros.push('sem loja');
+      const daLoja = papel === 'franqueado' || papel === 'colaborador';
+      if (daLoja && !lojas.length) erros.push('sem loja');
       const jaExiste = existentes.has(email);
-      return { nome, email, papel, lojas: papel === 'franqueado' ? lojas : [], erros, jaExiste };
+      return { nome, email, papel, lojas: daLoja ? lojas : [], erros, jaExiste };
     }).filter(r => r.nome || r.email);
     const ok = _usrLote.filter(r => !r.erros.length && !r.jaExiste);
     st.textContent = `${_usrLote.length} linha(s): ${ok.length} prontas para criar${_usrLote.length - ok.length ? `, ${_usrLote.length - ok.length} com problema ou já cadastradas` : ''}.`;

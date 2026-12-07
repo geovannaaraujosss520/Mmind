@@ -310,3 +310,12 @@ Link "Demonstração" no canto do usuário (só administrador). Escolhe uma loja
 - "Salvar metas" grava só o que mudou, numa chamada (`metas` / `salvarVarias`, admin/equipe, valida as lojas) e limpa o cache do Início.
 - **Meta sugerida** (07/12/2026): "Calcular meta sugerida" lê o faturamento mensal das lojas (ação `fatMensal`, mês fechado guardado em `painel_cache` como `fat_mensal:LOJA:AAAA-MM`). Loja com histórico (venda no mesmo mês do ano passado e nos 3 meses de comparação): venda do mesmo mês do ano passado × crescimento da própria loja nos últimos 3 meses fechados sobre os mesmos meses do ano anterior (limitado a −30%…+60%). Loja nova: média das lojas com histórico nesse mês do ano passado + "Crescimento anual p/ lojas novas". Coluna "Como foi calculada" mostra a conta; "Usar a meta sugerida" preenche (respeita "só as vazias").
 - **Meta sugerida v2** (07/12/2026): com histórico = venda do mesmo mês do ano passado × (60% crescimento 12 meses + 40% crescimento 3 meses), limitado a −15%…+35% (só 3 meses se a loja não tem 24 meses de venda). Loja nova = ritmo diário dos últimos 3 meses fechados (sem o mês da inauguração) × dias do mês × sazonalidade da rede (mês da meta ÷ meses-base, no ano anterior, das lojas com histórico) × (1 + maturação % ao mês)^meses até a meta; teto = média das sugestões das lojas com histórico; piso = ritmo atual; menos de 2 meses de venda: sem sugestão.
+
+## Colaborador do franqueado
+
+- Novo papel **colaborador**: vê só as lojas marcadas no acesso e só as telas liberadas.
+- **Quem cria:** a franqueadora, em Usuários (papel "Colaborador do franqueado", loja e telas iniciais). Também pela planilha em lote, com Papel = colaborador. Telas padrão: Início, Clientes e Equipe.
+- **Quem escolhe as telas:** o franqueado, em Administração → Meus colaboradores. Ele vê só os colaboradores cujas lojas são todas dele.
+- Telas que podem ser liberadas: Início (sempre), Central de Decisão, Pedido Central, Compra Recorrente, Compra Sazonal, Estoque, Comparativo, Clientes e Equipe.
+- O colaborador nunca vê DRE, Financeiro, telas da rede ou cadastros, e não altera metas de vendedores.
+- SQL: `supabase/migrations/20261207000001_colaborador.sql` (coluna `modulos` e o papel novo).
