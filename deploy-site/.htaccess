@@ -5,6 +5,8 @@
   Header always set Referrer-Policy "same-origin"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
   Header always set Strict-Transport-Security "max-age=31536000"
+  # CSP mínima (o painel usa script inline): bloqueia iframe de terceiros, <base> e plugins
+  Header always set Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'; upgrade-insecure-requests"
   <FilesMatch "^(index\.html|sw\.js|manifest\.json)$">
     Header set Cache-Control "no-cache"
   </FilesMatch>

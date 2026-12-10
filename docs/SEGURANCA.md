@@ -59,3 +59,17 @@ A Hostinger **não precisa de nenhuma chave**: ela só entrega os arquivos do pa
 - O bloqueio é feito nas Edge Functions, não só escondendo as telas. `exigirModuloColab` (sss-compras) e o filtro equivalente em sss-mastermind negam qualquer módulo que não esteja liberado para o colaborador.
 - `todas` agora vale só para admin e equipe. Um papel novo nunca herda a rede inteira por engano.
 - O franqueado só altera as telas (`modulosColaborador`) de colaboradores cujas lojas são todas dele. Ele não cria, não desativa e não vê senhas.
+
+## Varredura de 10/12/2026
+
+- **Histórico do repositório:** nenhum token, chave ou senha encontrado. O `.env.example` só tem nomes de variáveis.
+- **Banco (anon key):** as 16 tabelas e o Storage devolvem vazio para quem não tem login. O RLS está ligado em todas e não há policies, então só as Edge Functions (service role) leem.
+- **Auth:** cadastro aberto desligado (`disable_signup`). Só e-mail e senha como provedor. Login obrigatório ligado.
+- **Edge Functions:** sem login só respondem `?config` (URL e anon key, que são públicas) e o aquecimento (`x-aquecer-chave`, com freio de tentativas). Todo o resto exige usuário, com loja e papel checados no servidor.
+- **Corrigido:**
+  - XSS: a descrição do produto (vem da VarejOnline) e os nomes de loja entravam no HTML sem escape nas telas Compra Recorrente e Sazonal, Lojas e avisos do DRE. Agora usam `esc()`, que também escapa aspas simples.
+  - Scripts de CDN (supabase-js, Leaflet e Leaflet.heat) com `integrity` (SRI) e versões fixas.
+  - CSP mínima no `.htaccess`: `frame-ancestors 'none'`, `base-uri`, `object-src`, `form-action`.
+- **Pendências recomendadas (configuração, não código):**
+  - Supabase Auth: senha mínima de 8 caracteres e proteção contra senha vazada.
+  - Repositório GitHub público: o código e o endereço do projeto ficam visíveis. Os segredos não estão no código.
