@@ -48,7 +48,7 @@ A Hostinger **não precisa de nenhuma chave**: ela só entrega os arquivos do pa
    ```
    Qualquer linha com `rls_ligada = false` precisa de: `alter table public.NOME_DA_TABELA enable row level security;`
    (as funções usam a service role e continuam funcionando). Se alguma tabela tiver política liberando `anon`/`public`, revisar.
-2. **Ligar `LOGIN_OBRIGATORIO=true`** quando todos tiverem login próprio — enquanto não, quem souber a senha do time entra como administrador.
+2. **`LOGIN_OBRIGATORIO=true` ligado em 10/12/2026.** A senha do time não entra mais; cada pessoa usa o próprio e-mail e senha.
 3. **Trocar a `AQUECER_CHAVE`** por uma gerada só por vocês (a atual passou pelo chat). Mesmo valor no Supabase e no GitHub.
 4. **Senha do time forte** (`APP_PASSCODE` com 20+ caracteres) enquanto ela existir.
 5. Supabase → Authentication: cadastro público desligado (*Allow new users to sign up* = off) e, se possível, MFA para administradores.
