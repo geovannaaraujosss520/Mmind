@@ -1215,7 +1215,7 @@
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 
@@ -1223,7 +1223,7 @@ const $ = (id) => document.getElementById(id);
 const EDGE_URL = 'https://cyxerqtlkhubrkcjqcmx.supabase.co/functions/v1/sss-mastermind';
 // Compra Recorrente (paginacao completa + pedidos em andamento da Central) roda nesta função.
 const EDGE_COMPRAS_URL = 'https://cyxerqtlkhubrkcjqcmx.supabase.co/functions/v1/sss-compras';
-function esc(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function esc(s){ return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 
 function fmtNum(n){ return Number(n).toLocaleString('pt-BR', {maximumFractionDigits: 1}); }
 function fmtMoeda(n){ return Number(n).toLocaleString('pt-BR', {style:'currency', currency:'BRL'}); }
@@ -2038,8 +2038,8 @@ function carregarLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   if (_leafletP) return _leafletP;
   _leafletP = new Promise((ok, falha) => {
-    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css'; document.head.appendChild(css);
-    const js = document.createElement('script'); js.src = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'; css.integrity = 'sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H'; css.crossOrigin = 'anonymous'; document.head.appendChild(css);
+    const js = document.createElement('script'); js.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js'; js.integrity = 'sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH'; js.crossOrigin = 'anonymous';
     js.onload = () => ok(window.L); js.onerror = () => { _leafletP = null; falha(new Error('mapa indisponível')); }; document.head.appendChild(js);
   });
   return _leafletP;
@@ -2101,7 +2101,7 @@ let _cliMapaObj = null, _cliMapaModo = 'calor', _heatP = null;
 function carregarCalor() {
   if (window.L && window.L.heatLayer) return Promise.resolve();
   if (_heatP) return _heatP;
-  const tentar = src => new Promise((ok, falha) => { const js = document.createElement('script'); js.src = src; js.onload = ok; js.onerror = falha; document.head.appendChild(js); });
+  const tentar = src => new Promise((ok, falha) => { const js = document.createElement('script'); js.src = src; js.integrity = 'sha384-mFKkGiGvT5vo1fEyGCD3hshDdKmW3wzXW/x+fWriYJArD0R3gawT6lMvLboM22c0'; js.crossOrigin = 'anonymous'; js.onload = ok; js.onerror = falha; document.head.appendChild(js); });
   _heatP = tentar('https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.js')
     .catch(() => tentar('https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js'))
     .catch(e => { _heatP = null; throw e; });
@@ -2608,7 +2608,7 @@ document.querySelectorAll('[data-listlojas]').forEach(btn => {
         data.lojas.map(nome => `<tr><td class="prod-name">${nome}</td></tr>`).join('')
       }</tbody></table></div>`;
     } catch (e) {
-      erroBox.innerHTML = `<div class="panel err">${e.message}</div>`;
+      erroBox.innerHTML = `<div class="panel err">${esc(e.message)}</div>`;
       listaBox.innerHTML = '';
     }
   });
@@ -3167,7 +3167,7 @@ function renderSazonal(data, box) {
     vazio.style.display = 'none';
     tbody.innerHTML = lista.map((p,i) => `
       <tr><td><span class="rank">${i+1}</span></td>
-      <td class="prod-name">${p.descricao}<br><span style="color:var(--muted);font-size:11px">${p.codigoSistema||''}</span></td>
+      <td class="prod-name">${esc(p.descricao)}<br><span style="color:var(--muted);font-size:11px">${esc(p.codigoSistema||'')}</span></td>
       <td>${fmtNum(p.qtdVendida)}</td><td>${fmtMoeda(p.valorVendido)}</td></tr>
     `).join('');
   }
@@ -3185,7 +3185,7 @@ function renderSazonal(data, box) {
     seletorBox.style.display = 'block';
     const anoData = data.porAno.find(a => a.ano === Number(ano));
     const sel = document.getElementById('saz_seletorLoja');
-    sel.innerHTML = (anoData.porLoja.length > 1 ? `<option value="__rede__">${REDE() === 'rede' ? 'Rede toda' : 'Todas as suas lojas'} (${anoData.porLoja.length} lojas)</option>` : '') + anoData.porLoja.map(l => `<option value="${l.loja}">${l.loja}</option>`).join('');
+    sel.innerHTML = (anoData.porLoja.length > 1 ? `<option value="__rede__">${REDE() === 'rede' ? 'Rede toda' : 'Todas as suas lojas'} (${anoData.porLoja.length} lojas)</option>` : '') + anoData.porLoja.map(l => `<option value="${esc(l.loja)}">${esc(l.loja)}</option>`).join('');
     function desenhar(lojaEscolhida) {
       let lista, totalUnidades, totalValor;
       if (lojaEscolhida === '__rede__') { lista = anoData.topProdutosRede; totalUnidades = anoData.totalUnidadesRede; totalValor = anoData.totalValorRede; }
@@ -3234,7 +3234,7 @@ function renderEstoque(data, box) {
     </div>
   `;
   const sel = document.getElementById('est_seletorLoja');
-  sel.innerHTML = data.lojas.map(l => `<option value="${l.nomeLoja}">${l.nomeLoja}</option>`).join('');
+  sel.innerHTML = data.lojas.map(l => `<option value="${esc(l.nomeLoja)}">${esc(l.nomeLoja)}</option>`).join('');
   let tipoAtivo = 'baixo';
 
   function desenhar() {
@@ -3253,7 +3253,7 @@ function renderEstoque(data, box) {
     vazio.style.display = 'none';
     tbody.innerHTML = lista.map(p => `
       <tr>
-        <td class="prod-name">${p.descricao}<br><span style="color:var(--muted);font-size:11px">${p.codigoSistema||''}</span></td>
+        <td class="prod-name">${esc(p.descricao)}<br><span style="color:var(--muted);font-size:11px">${esc(p.codigoSistema||'')}</span></td>
         <td>${fmtNum(p.estoqueAtual)}</td>
         <td>${p.vendaMediaDiaria != null ? (p.vendaMediaDiaria > 0 && p.vendaMediaDiaria < 1 ? p.vendaMediaDiaria.toFixed(2).replace('.', ',') : fmtNum(p.vendaMediaDiaria)) : '—'}</td>
         <td>${p.diasCobertura != null ? fmtNum(p.diasCobertura) : '—'}</td>
@@ -3548,7 +3548,7 @@ function renderFinanceiro(data, box) {
   });
 
   const sel = document.getElementById('fin_seletorLoja');
-  sel.innerHTML = data.lojas.map(l => `<option value="${l.nomeLoja}">${l.nomeLoja}</option>`).join('');
+  sel.innerHTML = data.lojas.map(l => `<option value="${esc(l.nomeLoja)}">${esc(l.nomeLoja)}</option>`).join('');
 
   function desenhar() {
     const loja = data.lojas.find(l => l.nomeLoja === sel.value);
@@ -3563,7 +3563,7 @@ function renderFinanceiro(data, box) {
       return;
     }
     avisosBox.innerHTML = (loja.avisos && loja.avisos.length)
-      ? loja.avisos.map(a => `<div class="err" style="margin-bottom:8px; border-color:var(--warn); color:var(--warn)">${a}</div>`).join('')
+      ? loja.avisos.map(a => `<div class="err" style="margin-bottom:8px; border-color:var(--warn); color:var(--warn)">${esc(a)}</div>`).join('')
       : '';
     dreBox.innerHTML = montarBlocoDRE(loja.dre) +
       `<div style="margin-top:10px; font-size:11px; color:var(--muted)">Campo de data usado para filtrar as despesas: <span style="font-family:var(--mono)">${loja.campoDataUsadoDespesas}</span></div>`;
@@ -3715,12 +3715,12 @@ async function carregarListaLojas() {
     vazio.style.display = 'none';
     tbody.innerHTML = data.lojas.map(l => `
       <tr>
-        <td class="prod-name">${l.nome}</td>
+        <td class="prod-name">${esc(l.nome)}</td>
         <td>${l.cnpj || '—'}</td>
         <td>${l.ativo ? '<span class="tag-ok">ativa</span>' : '<span class="tag-risco">inativa</span>'}</td>
         <td>${l.criado_em ? new Date(l.criado_em).toLocaleDateString('pt-BR') : '—'}</td>
         <td style="white-space:nowrap"><button class="secondary" style="padding:6px 12px; font-size:12px;" data-editar-loja="${esc(l.nome)}" data-cnpj="${esc(l.cnpj || '')}">Editar</button>
-          <button class="secondary" style="padding:6px 12px; font-size:12px;" data-toggle-loja="${l.nome}" data-ativo="${l.ativo}">${l.ativo ? 'Desativar' : 'Reativar'}</button></td>
+          <button class="secondary" style="padding:6px 12px; font-size:12px;" data-toggle-loja="${esc(l.nome)}" data-ativo="${l.ativo}">${l.ativo ? 'Desativar' : 'Reativar'}</button></td>
       </tr>
       <tr class="linha-edicao" data-form-loja="${esc(l.nome)}" style="display:none"><td colspan="5" style="background:var(--panel-2); padding:16px">
         <div style="font-size:13px; font-weight:600; color:var(--accent-deep); margin-bottom:10px">Editar ${esc(l.nome)}</div>
