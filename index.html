@@ -747,6 +747,7 @@
         <div><label>Loja</label><select id="ped_loja"><option value="">Carregando lojas…</option></select></div>
         <div><label>Aprovado por</label><input id="ped_aprovador" placeholder="seu nome"></div>
         <div style="grid-column: span 2; display:flex; align-items:flex-end;"><label class="opt-row"><input type="checkbox" id="ped_fator"> Quantidade da Central é em embalagens (dividir pelo fator de conversão)</label></div>
+        <div style="grid-column: span 2;"><label class="opt-row"><input type="checkbox" id="ped_encalhadas"> Incluir peças que ficaram mais de 120 dias paradas antes de vender</label></div>
       </div>
       <div class="sub" style="margin-top:10px; font-size:12px">Usa os parâmetros de Compra Recorrente (histórico, período, crescimento, segurança). O catálogo da Central é montado com os pedidos dos últimos 180 dias da rede.</div>
       <div class="actions">
@@ -4476,13 +4477,13 @@ async function gerarPedido() {
       nomeLoja: l.nomeLoja, parametros: rec.parametros, pedidosCentral: l.pedidosCentral, diagEstoque: l.diagEstoque,
       recomendacoes: l.recomendacoes.filter(r => r.qtdRecomendadaCompra > 0).map(r => ({ produtoId: r.produtoId, descricao: r.descricao, codigoSistema: r.codigoSistema, codigoInterno: r.codigoInterno,
         qtdRecomendadaCompra: r.qtdRecomendadaCompra, valorEstimadoCompra: r.valorEstimadoCompra, riscoRuptura: r.riscoRuptura, vendaMediaDiaria: r.vendaMediaDiaria, estoqueAtual: r.estoqueAtual, emAndamento: r.emAndamento,
-        precoMedioVenda: r.precoMedioVenda, demandaProjetadaPeriodo: r.demandaProjetadaPeriodo })),
+        precoMedioVenda: r.precoMedioVenda, demandaProjetadaPeriodo: r.demandaProjetadaPeriodo, pecasVendidas: r.pecasVendidas, ultimaVenda: r.ultimaVenda })),
     };
     // Etapa 2: converte em itens da Central; se o servidor estourar o limite, tenta com um catálogo menor.
     let d = null, ultimoErro = null;
     for (const diasCatalogo of [180, 120, 75]) {
       st.textContent = `Etapa 2/2 — montando o pedido com o catálogo da Central (${diasCatalogo} dias)…`;
-      try { d = await chamarCompras({ modulo: 'pedidoSugerido', acao: 'gerar', loja, recomendacao, diasCatalogo, ...params }); break; }
+      try { d = await chamarCompras({ modulo: 'pedidoSugerido', acao: 'gerar', loja, recomendacao, diasCatalogo, incluirEncalhadas: $('ped_encalhadas').checked, ...params }); break; }
       catch (e) { ultimoErro = e; if (!/546|WORKER|limit|tempo|timeout|50[234]/i.test(e.message)) throw e; }
     }
     if (!d) throw new Error(`O servidor não conseguiu montar o pedido nem com catálogo reduzido (${ultimoErro?.message}).`);
@@ -4539,6 +4540,14 @@ function renderPedido() {
         <table><thead><tr><th>Produto da loja</th><th>Código</th><th>Qtd recomendada</th><th>Valor estimado</th><th>Risco</th><th></th></tr></thead><tbody>
         ${d.semCorrespondencia.map(s => `<tr><td class="prod-name"><div class="prod-com-foto" style="align-items:center">${fotoProdutoHtml(s.produtoId, 36)}<div>${esc(s.descricao)}</div></div></td><td>${esc(s.codigoSistema || '')}</td><td>${fmtNum(s.qtdRecomendada)}</td><td>${fmtMoeda(s.valorEstimado)}</td><td>${s.riscoRuptura ? '<span class="tag-risco">risco</span>' : '<span class="tag-ok">ok</span>'}</td>
           <td><button class="secondary" style="padding:5px 10px; font-size:11px" data-ir-vinculo="${esc(s.produtoId)}" data-desc="${esc(s.descricao)}">Vincular</button></td></tr>`).join('')}
+        </tbody></table>
+      </div>` : ''}
+    ${(d.encalhadas || []).length ? `
+      <div class="subsecao-titulo">Fora do pedido: peças que ficaram paradas mais de ${d.regraEncalhe?.dias ?? 120} dias (${d.encalhadas.length})</div>
+      <div class="panel">
+        <div class="sub" style="font-size:12px; margin-bottom:10px">Venderam pouco (até ${d.regraEncalhe?.maxPecas ?? 2} peças no período) e a peça vendida estava na loja havia mais de ${d.regraEncalhe?.dias ?? 120} dias. Era estoque encalhado que desencalhou: não vale recomprar só porque zerou. Para incluir mesmo assim, marque “Incluir peças que ficaram mais de 120 dias paradas” e gere de novo.</div>
+        <table><thead><tr><th>Produto da loja</th><th>Código</th><th>Vendidas</th><th>Última venda</th><th>Por que ficou fora</th><th>Qtd que seria sugerida</th></tr></thead><tbody>
+        ${d.encalhadas.map(s => `<tr><td class="prod-name"><div class="prod-com-foto" style="align-items:center">${fotoProdutoHtml(s.produtoId, 36)}<div>${esc(s.descricao)}</div></div></td><td>${esc(s.codigoSistema || '')}</td><td>${fmtNum(s.pecasVendidas)}</td><td>${esc((s.ultimaVenda || '').split('-').reverse().join('/'))}</td><td style="font-size:12px">${esc(s.motivo)}</td><td>${fmtNum(s.qtdRecomendada)}</td></tr>`).join('')}
         </tbody></table>
       </div>` : ''}
   `;

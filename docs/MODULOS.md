@@ -319,3 +319,12 @@ Link "Demonstração" no canto do usuário (só administrador). Escolhe uma loja
 - Telas que podem ser liberadas: Início (sempre), Central de Decisão, Pedido Central, Compra Recorrente, Compra Sazonal, Estoque, Comparativo, Clientes e Equipe.
 - O colaborador nunca vê DRE, Financeiro, telas da rede ou cadastros, e não altera metas de vendedores.
 - SQL: `supabase/migrations/20261207000001_colaborador.sql` (coluna `modulos` e o papel novo).
+
+## Pedido sugerido: peças encalhadas ficam fora
+
+- Uma peça fica fora do pedido sugerido quando cumpre duas condições:
+  - vendeu até 2 peças na janela de histórico;
+  - a peça vendida estava na loja havia mais de 120 dias. Isso vale quando a última chegada pela Central antes da venda foi mais de 120 dias antes dela, ou quando não houve chegada nos 180 dias do catálogo.
+- A peça zerou porque o estoque encalhado finalmente vendeu. Não vale recomprar.
+- As peças que ficaram fora aparecem em "Fora do pedido", com o motivo de cada uma. Para incluir mesmo assim, marque "Incluir peças que ficaram mais de 120 dias paradas".
+- Constantes: `ENCALHE_DIAS = 120` e `ENCALHE_MAX_PECAS = 2`, em sss-compras.

@@ -858,7 +858,7 @@ async function moduloRecorrente(apiBase: string, lojasTokens: Record<string, str
     let saidas: any[] = [];
     let saldos: any[] = [];
     try {
-      const enxuta = (sd: any) => ({ cancelado: sd.cancelado, tipoSaida: sd.tipoSaida, entidade: sd.entidade ? { id: sd.entidade.id, nome: sd.entidade.nome } : undefined, entidadeId: sd.entidadeId,
+      const enxuta = (sd: any) => ({ cancelado: sd.cancelado, tipoSaida: sd.tipoSaida, dia: diaDaVenda(sd), entidade: sd.entidade ? { id: sd.entidade.id, nome: sd.entidade.nome } : undefined, entidadeId: sd.entidadeId,
         mercadorias: (sd.mercadorias ?? []).map((it: any) => ({ produto: it.produto ? { id: it.produto.id, descricao: it.produto.descricao, codigoSistema: it.produto.codigoSistema } : null, quantidade: it.quantidade, valorCusto: it.valorCusto, valorTotal: it.valorTotal })) });
       [, saldos] = await Promise.all([
         buscarSaidasParalelo(apiBase, token, ini, hoje, (sd) => { saidas.push(enxuta(sd)); }),
@@ -875,8 +875,9 @@ async function moduloRecorrente(apiBase: string, lojasTokens: Record<string, str
         const p = it.produto;
         if (!p) continue;
         const k = String(p.id);
-        const cur = venda.get(k) ?? { produtoId: p.id, descricao: p.descricao, codigoSistema: p.codigoSistema, qtd: 0, custo: 0, receita: 0 };
+        const cur = venda.get(k) ?? { produtoId: p.id, descricao: p.descricao, codigoSistema: p.codigoSistema, qtd: 0, custo: 0, receita: 0, ultimaVenda: null as string | null };
         cur.qtd += Number(it.quantidade ?? 0);
+        if (s.dia && (!cur.ultimaVenda || s.dia > cur.ultimaVenda)) cur.ultimaVenda = s.dia;
         cur.custo += Number(it.valorCusto ?? 0);
         cur.receita += Number(it.valorTotal ?? 0);
         venda.set(k, cur);
@@ -1061,7 +1062,7 @@ async function moduloRecorrente(apiBase: string, lojasTokens: Record<string, str
         // preco medio de venda (liquido do que foi cobrado) e custo medio, para retorno e perda no pedido
         precoMedioVenda: agg.qtd > 0 ? r2(agg.receita / agg.qtd) : null, custoUnitario: r2(custoUnit),
         riscoRuptura: est + emAndamento < demanda,
-        fornecedorNome,
+        fornecedorNome, pecasVendidas: agg.qtd, ultimaVenda: agg.ultimaVenda ?? null,
       });
     }
     linhas.sort((a, b) => b.qtdRecomendadaCompra - a.qtdRecomendadaCompra);
@@ -1122,6 +1123,9 @@ async function moduloVinculo(body: any) {
 //  fornecedor, preco, minimo/maximo, embalagem, variacao e prazo)
 // =====================================================================
 const DIAS_CATALOGO = 180;
+// Pedido sugerido: não recompra peça que ficou mais de ENCALHE_DIAS parada antes de vender (até ENCALHE_MAX_PECAS vendidas na janela).
+const ENCALHE_DIAS = 120;
+const ENCALHE_MAX_PECAS = 2;
 const mediana = (xs: number[]) => { if (!xs.length) return null; const o = [...xs].sort((a, b) => a - b); const m = Math.floor(o.length / 2); return o.length % 2 ? o[m] : (o[m - 1] + o[m]) / 2; };
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const chaveItem = (codigo: unknown, variacao: unknown, extra = '') => `${codNorm(codigo)}|${limpa(variacao)}${extra ? '|' + extra : ''}`;
@@ -1297,11 +1301,34 @@ async function gerarPedidoSugerido(apiBase: string, lojasTokens: Record<string, 
 
   const linhas: any[] = [];
   const semCorrespondencia: any[] = [];
+  const encalhadas: any[] = [];
   let ignoradosVinculo = 0;
+  // Chegadas desta loja pela Central (últimos diasCatalogo dias): item -> datas em que chegou.
+  const chegadas = new Map<string, string[]>();
+  { const kL = normLoja(loja), idV = criarIdentificadorVariacao(base.lista);
+    for (const p of base.lista) {
+      if (ehCancelado(p) || lojaDoPedido(p) !== kL) continue;
+      const dc = dataChegada(p); if (!dc) continue;
+      for (const i of p.itensPedido ?? []) for (const k of [idV(i).chave, `C:${codNorm(String(i.codigo ?? ''))}`]) { const a = chegadas.get(k) ?? []; a.push(dc); chegadas.set(k, a); }
+    } }
+  const incluirEncalhadas = body.incluirEncalhadas === true;
   for (const r of l.recomendacoes) {
     if (!(r.qtdRecomendadaCompra > 0)) continue;
     const m = casarProduto(r, idx, vinc);
     if (m.via === 'ignorado') { ignoradosVinculo++; continue; }
+    // Peça encalhada que acabou de desencalhar: vendeu pouco (até 2 peças na janela) e a peça vendida
+    // estava na loja havia mais de ENCALHE_DIAS (chegou antes disso, ou nem chegou pela Central na janela do catálogo).
+    if (m.item && !incluirEncalhadas && r.ultimaVenda && Number(r.pecasVendidas ?? 99) <= ENCALHE_MAX_PECAS) {
+      const datas = [...(chegadas.get(m.item.chave) ?? []), ...(chegadas.get(`C:${codNorm(m.item.codigo)}`) ?? [])].filter((d) => d <= r.ultimaVenda).sort();
+      const chegou = datas.length ? datas[datas.length - 1] : null;
+      const dias = chegou ? Math.round((Date.parse(r.ultimaVenda) - Date.parse(chegou)) / 86400000) : null;
+      if ((!chegou && diasCatalogo >= 150) || (chegou && dias! > ENCALHE_DIAS)) {
+        encalhadas.push({ produtoId: r.produtoId, descricao: r.descricao, codigoSistema: r.codigoSistema, pecasVendidas: r.pecasVendidas, ultimaVenda: r.ultimaVenda, chegou, diasParado: dias,
+          motivo: chegou ? `chegou em ${chegou.split('-').reverse().join('/')} e só vendeu ${dias} dias depois` : `sem chegada pela Central nos últimos ${diasCatalogo} dias: a peça vendida estava parada na loja`,
+          qtdRecomendada: r.qtdRecomendadaCompra, fornecedorNome: m.item.fornecedorNome ?? null });
+        continue;
+      }
+    }
     if (!m.item) {
       semCorrespondencia.push({ produtoId: r.produtoId, descricao: r.descricao, codigoSistema: r.codigoSistema, qtdRecomendada: r.qtdRecomendadaCompra, valorEstimado: r.valorEstimadoCompra, riscoRuptura: r.riscoRuptura });
       continue;
@@ -1361,7 +1388,9 @@ async function gerarPedidoSugerido(apiBase: string, lojasTokens: Record<string, 
   return {
     loja, geradoEm: new Date().toISOString(), parametros: { ...rec.parametros, diasCatalogo },
     avisoCentral: base.erro, pedidosAndamento: l.pedidosCentral, diagEstoque: l.diagEstoque,
-    totais: { valor: r2(fornecedores.reduce((s, f) => s + f.valorTotal, 0)), itens: linhas.length, fornecedores: fornecedores.length, semCorrespondencia: semCorrespondencia.length, ignoradosVinculo, itensRisco: linhas.filter((x) => x.riscoRuptura).length },
+    totais: { valor: r2(fornecedores.reduce((s, f) => s + f.valorTotal, 0)), itens: linhas.length, fornecedores: fornecedores.length, semCorrespondencia: semCorrespondencia.length, ignoradosVinculo, itensRisco: linhas.filter((x) => x.riscoRuptura).length, encalhadas: encalhadas.length },
+    // fora do pedido: peças que ficaram mais de ENCALHE_DIAS paradas antes de vender (não vale recomprar)
+    encalhadas: encalhadas.sort((a, b) => (b.diasParado ?? 999) - (a.diasParado ?? 999)), regraEncalhe: { dias: ENCALHE_DIAS, maxPecas: ENCALHE_MAX_PECAS, incluidas: incluirEncalhadas },
     fornecedores,
     // fornecedores do catálogo sem item sugerido para esta loja: dá para montar um pedido à mão
     outrosFornecedores: (() => {
