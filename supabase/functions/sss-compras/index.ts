@@ -4235,44 +4235,44 @@ Deno.serve(async (req) => {
   let a: Acesso;
   try { a = await obterAcesso(req); } catch (e) { if (e instanceof ErroAcesso) return respostaErroAcesso(e, cors); throw e; }
   // franqueado/colaborador não veem erro técnico (token, CNPJ, VarejOnline): só o aviso de falar com a franqueadora
-  const resp = (o: unknown, s = 200) => respBase(a.todas ? o : mascararErrosConfig(o), s);
-  if (req.method === 'GET') return resp({ ok: true });
+  const respU = (o: unknown, s = 200) => respBase(a.todas ? o : mascararErrosConfig(o), s);
+  if (req.method === 'GET') return respU({ ok: true });
   try {
     const body = await req.json().catch(() => ({}));
     const modulo = String(body.modulo ?? '');
-    if (modulo === 'usuarios') return resp(await moduloUsuarios(body, a));
+    if (modulo === 'usuarios') return respU(await moduloUsuarios(body, a));
     if (a.trocarSenha) throw new ErroAcesso('Troque a senha temporária antes de continuar.', 403);
     exigirModuloColab(a, modulo, String(body.acao ?? ''));
     // o nome registrado em aprovações/vínculos é sempre o do usuário logado
     if (a.tipo === 'usuario') { body.aprovadoPor = a.nome; body.enviadoPor = a.nome; body.usuario = a.nome; }
     const equipe = () => exigirPapel(a, 'admin', 'equipe');
 
-    if (modulo === 'vinculo') { exigirLoja(a, body.loja); return resp(await moduloVinculo(body)); }
-    if (modulo === 'diagnosticoCentral') { equipe(); return resp(await moduloDiagnosticoCentral(body)); }
-    if (modulo === 'catalogoCentral') { equipe(); return resp(await moduloCatalogoCentral(body)); }
+    if (modulo === 'vinculo') { exigirLoja(a, body.loja); return respU(await moduloVinculo(body)); }
+    if (modulo === 'diagnosticoCentral') { equipe(); return respU(await moduloDiagnosticoCentral(body)); }
+    if (modulo === 'catalogoCentral') { equipe(); return respU(await moduloCatalogoCentral(body)); }
     if (modulo === 'vinculos') {
       const acao = String(body.acao ?? '');
       if (['salvar', 'salvarLote', 'ignorar', 'remover', 'importarCatalogo', 'importarVinculos'].includes(acao)) equipe(); // vínculos valem para a rede inteira
-      if (acao === 'produtosVendidos') { exigirLoja(a, body.loja); return resp(await moduloVinculos(body, Deno.env.get('VAREJONLINE_API_BASE')!, await getLojasTokens())); }
-      return resp(await moduloVinculos(body));
+      if (acao === 'produtosVendidos') { exigirLoja(a, body.loja); return respU(await moduloVinculos(body, Deno.env.get('VAREJONLINE_API_BASE')!, await getLojasTokens())); }
+      return respU(await moduloVinculos(body));
     }
-    if (modulo === 'dre') return resp(await moduloDre(body, a));
-    if (modulo === 'painel') return resp(await moduloPainel(body, a));
-    if (modulo === 'comparativo') return resp(await moduloComparativo(body, a));
-    if (modulo === 'clientes') return resp(await moduloClientes(body, a));
-    if (modulo === 'produtos') return resp(await moduloProdutos(body, a));
-    if (modulo === 'fotosProdutos') return resp(await moduloFotosProdutos(body, a));
-    if (modulo === 'metasVendedores') return resp(await moduloMetasVendedores(body, a));
-    if (modulo === 'sincronizarCentral') return resp(await moduloSincronizarCentral(body));
+    if (modulo === 'dre') return respU(await moduloDre(body, a));
+    if (modulo === 'painel') return respU(await moduloPainel(body, a));
+    if (modulo === 'comparativo') return respU(await moduloComparativo(body, a));
+    if (modulo === 'clientes') return respU(await moduloClientes(body, a));
+    if (modulo === 'produtos') return respU(await moduloProdutos(body, a));
+    if (modulo === 'fotosProdutos') return respU(await moduloFotosProdutos(body, a));
+    if (modulo === 'metasVendedores') return respU(await moduloMetasVendedores(body, a));
+    if (modulo === 'sincronizarCentral') return respU(await moduloSincronizarCentral(body));
     if (modulo === 'fornecedores') {
       equipe(); // painel da franqueadora
       if (body.acao === 'vendasLoja' || body.acao === 'estoqueLoja' || body.acao === 'mapearLoja' || body.acao === 'cadastroProdutos') exigirLoja(a, body.loja);
-      return resp(await moduloFornecedores(body, a));
+      return respU(await moduloFornecedores(body, a));
     }
-    if (modulo === 'diagnosticoEntidades') { exigirPapel(a, 'admin'); return resp(await diagnosticoEntidades(body)); }
-    if (modulo === 'lojaEditar') { exigirPapel(a, 'admin'); return resp(await moduloLojaEditar(body)); }
-    if (modulo === 'compatibilidade') { equipe(); return resp(await moduloCompatibilidade(Deno.env.get('VAREJONLINE_API_BASE')!, await getLojasTokens(), body)); }
-    if (modulo === 'vendedores') { body.lojas = lojasDoAcesso(a, body.lojas); return resp(await moduloVendedores(Deno.env.get('VAREJONLINE_API_BASE')!, await getLojasTokens(), body)); }
+    if (modulo === 'diagnosticoEntidades') { exigirPapel(a, 'admin'); return respU(await diagnosticoEntidades(body)); }
+    if (modulo === 'lojaEditar') { exigirPapel(a, 'admin'); return respU(await moduloLojaEditar(body)); }
+    if (modulo === 'compatibilidade') { equipe(); return respU(await moduloCompatibilidade(Deno.env.get('VAREJONLINE_API_BASE')!, await getLojasTokens(), body)); }
+    if (modulo === 'vendedores') { body.lojas = lojasDoAcesso(a, body.lojas); return respU(await moduloVendedores(Deno.env.get('VAREJONLINE_API_BASE')!, await getLojasTokens(), body)); }
     if (modulo === 'pedidoSugerido') {
       const acao = String(body.acao ?? 'gerar');
       if (acao === 'gerar' || acao === 'aprovar') exigirLoja(a, body.loja);
@@ -4282,23 +4282,23 @@ Deno.serve(async (req) => {
         if (ped) exigirLoja(a, ped.loja);
       }
       const precisaVarejo = acao === 'gerar';
-      return resp(await moduloPedidoSugerido(precisaVarejo ? Deno.env.get('VAREJONLINE_API_BASE')! : '', precisaVarejo ? await getLojasTokens() : {}, body));
+      return respU(await moduloPedidoSugerido(precisaVarejo ? Deno.env.get('VAREJONLINE_API_BASE')! : '', precisaVarejo ? await getLojasTokens() : {}, body));
     }
     if (modulo === 'recorrente') {
       body.lojas = lojasDoAcesso(a, body.lojas);
       const apiBase = Deno.env.get('VAREJONLINE_API_BASE')!;
-      if (body.soPrazos) { const base = await buscarPedidosCentral(DIAS_CATALOGO); return resp({ prazosFornecedores: base.lista.length ? prazosFornecedores(base.lista) : {} }); }
+      if (body.soPrazos) { const base = await buscarPedidosCentral(DIAS_CATALOGO); return respU({ prazosFornecedores: base.lista.length ? prazosFornecedores(base.lista) : {} }); }
       const res: any = await moduloRecorrente(apiBase, await getLojasTokens(), body);
       if (body.prazos) { // prazo de entrega por fornecedor, para "pedir até" no alerta de ruptura
         try { const base = await buscarPedidosCentral(DIAS_CATALOGO); if (base.lista.length) res.prazosFornecedores = prazosFornecedores(base.lista); } catch { /* sem prazos: a tela usa o padrão */ }
       }
-      return resp(res);
+      return respU(res);
     }
-    return resp({ error: `Modulo desconhecido: "${modulo}".` }, 400);
+    return respU({ error: `Modulo desconhecido: "${modulo}".` }, 400);
   } catch (e) {
     if (e instanceof ErroAcesso) return respostaErroAcesso(e, cors);
-    if (e instanceof ConfirmacaoNecessaria) return resp({ error: e.message, confirmar: e.tipo }, 409);
+    if (e instanceof ConfirmacaoNecessaria) return respU({ error: e.message, confirmar: e.tipo }, 409);
     const msg = e instanceof Error ? e.message : String(e);
-    return resp({ error: msg.replace(/token=[^&\s)]+/g, 'token=***') }, 500);
+    return respU({ error: msg.replace(/token=[^&\s)]+/g, 'token=***') }, 500);
   }
 });
