@@ -31,6 +31,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { mascararErrosConfig } from "../_shared/erros_config.ts";
+import { idsForaDaMeta, valorForaDaMeta } from "../_shared/fora_da_meta.ts";
 import { saidasComCache, saldosComCache, registrarLojas, usarBancoEntidades, lojaDaChave, prepararChamada, reiniciarMedicao, resumoMedicao } from "../_shared/vendas_cache.ts";
 
 
@@ -606,7 +607,9 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
 
     // Receita bruta e CMV, a partir das saídas (competência = data da própria venda).
     let receitaBruta = 0;
+    let receitaForaDaMeta = 0; // vendedores fora da meta (ex.: atacado) — ver _shared/fora_da_meta.ts
     let cmv = 0;
+    const fm = await idsForaDaMeta(getSupabaseAdmin, nomeLoja, () => fetchAllPages(`${apiBase}/representantes`, token));
     const outrasSaidas = new Map<string, number>(); // saídas não contadas como venda, por tipo
     try {
       await buscarSaidas(apiBase, token, inicioPeriodo, fimPeriodo, (saida) => {
@@ -616,6 +619,7 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
           if (v) outrasSaidas.set(saida.tipoSaida, (outrasSaidas.get(saida.tipoSaida) ?? 0) + v);
           return;
         }
+        receitaForaDaMeta += valorForaDaMeta(saida, fm.ids);
         for (const item of saida.mercadorias ?? []) {
           receitaBruta += Number(item.valorTotal ?? 0);
           cmv += Number(item.valorCusto ?? 0);
@@ -706,6 +710,7 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
       campoDataUsadoDespesas: camposDataAmostra || "sem contas a pagar no período",
       dre: {
         receitaBruta: Number(receitaBruta.toFixed(2)),
+        receitaForaDaMeta: Number(receitaForaDaMeta.toFixed(2)), vendedoresForaDaMeta: fm.nomes,
         devolucoes: Number(totalDevolucoes.toFixed(2)),
         receitaLiquida: Number(receitaLiquida.toFixed(2)),
         cmv: Number(cmv.toFixed(2)),
@@ -733,6 +738,7 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
     lojas: lojasResultado.sort((a, b) => a.nomeLoja.localeCompare(b.nomeLoja)),
     redeConsolidado: {
       receitaBruta: somaValida("receitaBruta"),
+      receitaForaDaMeta: somaValida("receitaForaDaMeta"),
       devolucoes: somaValida("devolucoes"),
       receitaLiquida: somaValida("receitaLiquida"),
       cmv: somaValida("cmv"),
