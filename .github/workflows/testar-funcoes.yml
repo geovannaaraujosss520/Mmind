@@ -1,0 +1,20 @@
+# Testa as Edge Functions antes do merge: sobe cada função no runner e confere o básico
+# (CORS, login ?config, 401 sem login). PR com esse teste vermelho não deve ser mesclado.
+name: Testar funções
+
+on:
+  pull_request:
+    paths: ["supabase/functions/**", "scripts/testar-funcoes.sh", ".github/workflows/testar-funcoes.yml"]
+  workflow_dispatch:
+
+jobs:
+  testar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Teste de fumaça (local)
+        run: bash scripts/testar-funcoes.sh local

@@ -10,13 +10,28 @@ on:
   workflow_dispatch:
 
 jobs:
+  # 1) Antes de publicar: sobe as funções no runner e confere o básico (login, CORS, 401). Se falhar, nada é publicado.
+  testar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Teste de fumaça (local)
+        run: bash scripts/testar-funcoes.sh local
+
   deploy:
+    needs: testar
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       PROJECT_REF: cyxerqtlkhubrkcjqcmx
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Verificar token
         id: token
@@ -38,3 +53,21 @@ jobs:
         run: |
           supabase functions deploy sss-compras --project-ref "$PROJECT_REF" --no-verify-jwt --yes
           supabase functions deploy sss-mastermind --project-ref "$PROJECT_REF" --no-verify-jwt --yes
+
+      # 2) Depois de publicar: confere as funções no ar. Se o login ou o básico quebrar, volta sozinho para a versão anterior.
+      - name: Conferir no ar
+        id: conferir
+        if: steps.token.outputs.ok == 'true'
+        run: sleep 15 && bash scripts/testar-funcoes.sh producao
+
+      - name: Voltar para a versão anterior (se a conferência falhou)
+        if: failure() && steps.conferir.outcome == 'failure'
+        run: |
+          ANTES="${{ github.event.before }}"
+          if [ -z "$ANTES" ] || [ "$ANTES" = "0000000000000000000000000000000000000000" ]; then ANTES=$(git rev-parse HEAD~1); fi
+          echo "::error::Funções quebradas no ar: voltando para $ANTES"
+          git checkout "$ANTES" -- supabase/functions
+          supabase functions deploy sss-compras --project-ref "$PROJECT_REF" --no-verify-jwt --yes
+          supabase functions deploy sss-mastermind --project-ref "$PROJECT_REF" --no-verify-jwt --yes
+          sleep 15 && bash scripts/testar-funcoes.sh producao || true
+          exit 1

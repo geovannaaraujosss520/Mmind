@@ -73,3 +73,11 @@ A Hostinger **não precisa de nenhuma chave**: ela só entrega os arquivos do pa
 - **Pendências recomendadas (configuração, não código):**
   - Supabase Auth: senha mínima de 8 caracteres e proteção contra senha vazada.
   - Repositório GitHub público: o código e o endereço do projeto ficam visíveis. Os segredos não estão no código.
+
+## Publicação sem derrubar o painel (14/12/2026)
+
+Depois da queda do login de 14/12 (09h28–14h10), toda publicação das Edge Functions passa por:
+- **antes do merge:** workflow "Testar funções" no PR (sobe as funções e confere CORS, `?config` do login e 401 sem login);
+- **antes de publicar:** o mesmo teste no "Deploy Edge Functions" (se falhar, nada vai ao ar);
+- **depois de publicar:** conferência das funções no ar; se o básico quebrar, o deploy **volta sozinho** para a versão anterior.
+Regras completas em `CLAUDE.md`.
