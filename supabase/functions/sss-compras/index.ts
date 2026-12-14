@@ -2198,6 +2198,55 @@ const mediaDe = (xs: number[]) => xs.length ? xs.reduce((a, b) => a + b, 0) / xs
 // EDITAR CADASTRO DA LOJA (lojas_config). Token em branco = mantem o atual.
 // Renomear propaga o nome para as tabelas que guardam o nome da loja.
 // =====================================================================
+// Diagnóstico (admin): entidades que a VarejOnline devolve no token de uma loja — pelas vendas recentes e pelo
+// cadastro de empresas. Serve para achar por que o CNPJ de uma loja que divide token não é encontrado. Não devolve o token.
+async function diagnosticoEntidades(body: any) {
+  const loja = String(body.loja ?? '');
+  const tokens = await getLojasTokens();
+  if (!tokens[loja]) throw new Error('Loja invalida.');
+  const { token } = abrirChave(tokens[loja]);
+  const apiBase = Deno.env.get('VAREJONLINE_API_BASE')!;
+  const { data: cfg } = await sb().from('lojas_config').select('nome, cnpj, token').order('nome');
+  const mesmas = (cfg ?? []).filter((r: any) => r.token === token).map((r: any) => ({ nome: r.nome, cnpj: soDigitos(r.cnpj) }));
+  const dias = Math.min(Number(body.dias ?? 45), 120);
+  const hojeD = new Date(Date.now() - 3 * 3600_000), de = new Date(hojeD.getTime() - dias * 86400_000);
+  const vendas: Record<string, any> = {}; let lidas = 0, erroVendas: string | null = null;
+  try {
+    for (let inicio = 0, n = 0; n < 25; n++) {
+      const r = await fetch(`${apiBase}/saidas?desde=${fmtBR(de)}&ate=${fmtBR(hojeD)}&inicio=${inicio}&quantidade=300&token=${token}`, { signal: AbortSignal.timeout(30000) });
+      if (!r.ok) { erroVendas = `HTTP ${r.status}`; break; }
+      const j: any = await r.json(); const pg = Array.isArray(j) ? j : (j.items ?? j.dados ?? []);
+      for (const sd of pg) {
+        const e = sd?.entidade ?? {}; const k = String(e.id ?? sd?.entidadeId ?? '?');
+        const v = vendas[k] ?? (vendas[k] = { id: k, nome: e.nome ?? null, documento: e.documento ?? null, vendas: 0, campos: Object.keys(e).join(',') });
+        v.vendas++;
+      }
+      lidas += pg.length;
+      if (pg.length < 300) break;
+      inicio += pg.length;
+    }
+  } catch (e) { erroVendas = e instanceof Error ? e.message : String(e); }
+  const empresas: any[] = []; let erroEmpresas: string | null = null;
+  try {
+    for (let inicio = 0, n = 0; n < 10; n++) {
+      const r = await fetch(`${apiBase}/empresas?inicio=${inicio}&quantidade=100&token=${token}`, { signal: AbortSignal.timeout(30000) });
+      if (!r.ok) { erroEmpresas = `HTTP ${r.status}`; break; }
+      const j: any = await r.json(); const pg = Array.isArray(j) ? j : (j.items ?? j.dados ?? []);
+      for (const e of pg) empresas.push({ id: e.id, nome: e.nome ?? e.razaoSocial ?? e.nomeFantasia ?? null, documento: e.documento ?? e.cnpj ?? null, idEntidadePrincipal: e.idEntidadePrincipal ?? null,
+        entidades: (e.entidades ?? []).map((x: any) => ({ id: x.id, nome: x.nome ?? null, excluida: !!x.excluida })) });
+      if (pg.length < 100) break;
+      inicio += pg.length;
+    }
+  } catch (e) { erroEmpresas = e instanceof Error ? e.message : String(e); }
+  let entidadesCad: any[] = [], erroEntidades: string | null = null;
+  try {
+    const r = await fetch(`${apiBase}/entidades?inicio=0&quantidade=100&token=${token}`, { signal: AbortSignal.timeout(30000) });
+    if (!r.ok) erroEntidades = `HTTP ${r.status}`;
+    else { const j: any = await r.json(); entidadesCad = (Array.isArray(j) ? j : (j.items ?? j.dados ?? [])).map((x: any) => ({ id: x.id, nome: x.nome ?? null, documento: x.documento ?? x.cnpj ?? null, empresa: x.empresa?.id ?? x.idEmpresa ?? null, excluida: !!x.excluida })); }
+  } catch (e) { erroEntidades = e instanceof Error ? e.message : String(e); }
+  return { loja, lojasNoMesmoToken: mesmas, dias, vendasLidas: lidas, entidadesNasVendas: Object.values(vendas), erroVendas, empresas, erroEmpresas, entidadesCadastro: entidadesCad, erroEntidades };
+}
+
 async function moduloLojaEditar(body: any) {
   const nomeAtual = String(body.nomeAtual ?? '').trim();
   if (!nomeAtual) throw new Error('Informe a loja a editar.');
@@ -4219,6 +4268,7 @@ Deno.serve(async (req) => {
       if (body.acao === 'vendasLoja' || body.acao === 'estoqueLoja' || body.acao === 'mapearLoja' || body.acao === 'cadastroProdutos') exigirLoja(a, body.loja);
       return resp(await moduloFornecedores(body, a));
     }
+    if (modulo === 'diagnosticoEntidades') { exigirPapel(a, 'admin'); return resp(await diagnosticoEntidades(body)); }
     if (modulo === 'lojaEditar') { exigirPapel(a, 'admin'); return resp(await moduloLojaEditar(body)); }
     if (modulo === 'compatibilidade') { equipe(); return resp(await moduloCompatibilidade(Deno.env.get('VAREJONLINE_API_BASE')!, await getLojasTokens(), body)); }
     if (modulo === 'vendedores') { body.lojas = lojasDoAcesso(a, body.lojas); return resp(await moduloVendedores(Deno.env.get('VAREJONLINE_API_BASE')!, await getLojasTokens(), body)); }
