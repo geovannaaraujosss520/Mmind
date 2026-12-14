@@ -4,6 +4,7 @@
 // Tabelas: lojas_config, pedidos_vinculos, pedidos_sugeridos.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { mascararErrosConfig } from '../_shared/erros_config.ts';
+import { idsForaDaMeta, valorForaDaMeta, lerForaDaMeta, esquecerForaDaMeta, CHAVE_FORA_DA_META } from '../_shared/fora_da_meta.ts';
 import { saidasComCache, saldosComCache, registrarLojas, usarBancoEntidades, lojaDaChave, prepararChamada, abrirChave, reiniciarMedicao, resumoMedicao, medicao, diaDaVenda } from '../_shared/vendas_cache.ts';
 
 
@@ -2248,6 +2249,33 @@ async function diagnosticoEntidades(body: any) {
   return { loja, lojasNoMesmoToken: mesmas, dias, vendasLidas: lidas, entidadesNasVendas: Object.values(vendas), erroVendas, empresas, erroEmpresas, entidadesCadastro: entidadesCad, erroEntidades };
 }
 
+// Vendedores fora da meta (ex.: atacado), por loja. listar: configuração + quem a VarejOnline reconhece; salvar: grava.
+async function moduloMetaFora(body: any) {
+  const tokens = await getLojasTokens();
+  const apiBase = Deno.env.get('VAREJONLINE_API_BASE')!;
+  if (body.acao === 'salvar') {
+    const entrada = body.config && typeof body.config === 'object' ? body.config : {};
+    const limpo: Record<string, string[]> = {};
+    for (const [loja, lista] of Object.entries(entrada)) {
+      if (!tokens[loja]) throw new Error(`Loja desconhecida: ${loja}`);
+      const nomes = (Array.isArray(lista) ? lista : String(lista ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean).slice(0, 20);
+      if (nomes.length) limpo[loja] = nomes;
+    }
+    const r = await sb().from('painel_cache').upsert({ chave: CHAVE_FORA_DA_META, dados: limpo, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' });
+    if (r.error) throw new Error(r.error.message);
+    await sb().from('painel_cache').delete().eq('chave', 'rede'); // o Início recalcula já sem essas vendas
+    esquecerForaDaMeta();
+  }
+  const cfg = await lerForaDaMeta(sb, true);
+  const lojas: any[] = [];
+  for (const [loja, nomes] of Object.entries(cfg)) {
+    if (!tokens[loja]) continue;
+    const fm = await idsForaDaMeta(sb, loja, () => fetchAllPages(`${apiBase}/representantes`, tokens[loja]));
+    lojas.push({ loja, nomes, reconhecidos: fm.nomes });
+  }
+  return { config: cfg, lojas };
+}
+
 async function moduloLojaEditar(body: any) {
   const nomeAtual = String(body.nomeAtual ?? '').trim();
   if (!nomeAtual) throw new Error('Informe a loja a editar.');
@@ -2816,7 +2844,9 @@ async function moduloPainel(body: any, a: Acesso) {
   await Promise.all(Array.from({ length: Math.min(6, nomes.length) }, async () => {
     while (i < nomes.length) {
       const nome = nomes[i++];
-      const v = { fat: 0, atend: 0, pecas: 0, hoje: 0, ontem: 0, hojeAtend: 0 };
+      const v = { fat: 0, atend: 0, pecas: 0, hoje: 0, ontem: 0, hojeAtend: 0, fora: 0, foraHoje: 0 };
+      // vendedores fora da meta (ex.: atacado): a venda deles não entra em faturado/meta/projeção desta tela
+      const fm = await idsForaDaMeta(sb, nome, () => fetchAllPages(`${apiBase}/representantes`, tokens[nome]));
       const ant = { fat: 0, atend: 0, fatMes: 0, atendMes: 0 };
       const aa = { dia: 0, ateAgora: 0, atend: 0 };
       let erro: string | null = null;
@@ -2834,14 +2864,15 @@ async function moduloPainel(body: any, a: Acesso) {
           let f = 0, q = 0;
           for (const it of sd.mercadorias ?? []) { f += Number(it.valorTotal ?? 0); q += Math.max(0, Number(it.quantidade ?? 0)); }
           if (q <= 0) return;
+          const fx = valorForaDaMeta(sd, fm.ids), fm2 = f - fx, conta = fx === 0 || fm2 > 0.009; // venda só de atacado não conta atendimento
           const d = diaDaVenda(sd);
           if (d && d < inicioMesIso) { // mês anterior
-            ant.fatMes += f; ant.atendMes++;
-            if (Number(d.slice(8, 10)) <= diaRefAnt) { ant.fat += f; ant.atend++; }
+            ant.fatMes += fm2; if (conta) ant.atendMes++;
+            if (Number(d.slice(8, 10)) <= diaRefAnt) { ant.fat += fm2; if (conta) ant.atend++; }
             return;
           }
-          v.fat += f; v.atend++; v.pecas += q;
-          if (d === hojeIso) { v.hoje += f; v.hojeAtend++; } else if (d === ontemIso) v.ontem += f;
+          v.fat += fm2; if (conta) v.atend++; v.pecas += q; v.fora += fx;
+          if (d === hojeIso) { v.hoje += fm2; v.foraHoje += fx; if (conta) v.hojeAtend++; } else if (d === ontemIso) v.ontem += fm2;
         }, 15, 3);
         await aaP;
       } catch (e) { erro = e instanceof Error ? e.message : String(e); }
@@ -2860,6 +2891,7 @@ async function moduloPainel(body: any, a: Acesso) {
       lojas.push({
         loja: nome, erro,
         faturadoMes: r2(v.fat), faturadoHoje: r2(v.hoje), faturadoOntem: r2(v.ontem), atendimentos: v.atend,
+        foraDaMetaMes: r2(v.fora), foraDaMetaHoje: r2(v.foraHoje), vendedoresForaDaMeta: fm.nomes,
         ticketMedio: v.atend ? r2(v.fat / v.atend) : 0,
         // referência do mês anterior: mesmo período (1 até o dia de hoje) e mês fechado
         faturadoMesAnteriorMesmoPeriodo: r2(ant.fat), atendimentosMesAnteriorMesmoPeriodo: ant.atend,
@@ -2897,7 +2929,7 @@ async function moduloPainel(body: any, a: Acesso) {
 function montarRedePainel(lojas: any[]) {
   const soma = (k: string) => r2(lojas.reduce((t, l) => t + (Number(l[k]) || 0), 0));
   const metaRede = lojas.reduce((t, l) => t + (l.meta || 0), 0);
-  return { faturadoMes: soma('faturadoMes'), faturadoOntem: soma('faturadoOntem'), faturadoHoje: soma('faturadoHoje'), meta: r2(metaRede),
+  return { foraDaMetaMes: soma('foraDaMetaMes'), foraDaMetaHoje: soma('foraDaMetaHoje'), faturadoMes: soma('faturadoMes'), faturadoOntem: soma('faturadoOntem'), faturadoHoje: soma('faturadoHoje'), meta: r2(metaRede),
     metaHoje: soma('metaHoje'), faturadoHojeComMeta: r2(lojas.filter((l) => l.meta).reduce((t, l) => t + (l.faturadoHoje || 0), 0)), lojasComMeta: lojas.filter((l) => l.meta).length,
     anoAnteriorDia: soma('anoAnteriorDia'), anoAnteriorAteAgora: soma('anoAnteriorAteAgora'), atendimentosHoje: soma('atendimentosHoje'),
     percentMeta: metaRede ? r2(soma('faturadoMes') / metaRede * 100) : null, projecao: soma('projecao'), comprasCentralMes: soma('comprasCentralMes'),
@@ -4269,6 +4301,7 @@ Deno.serve(async (req) => {
       if (body.acao === 'vendasLoja' || body.acao === 'estoqueLoja' || body.acao === 'mapearLoja' || body.acao === 'cadastroProdutos') exigirLoja(a, body.loja);
       return respU(await moduloFornecedores(body, a));
     }
+    if (modulo === 'metaFora') { exigirPapel(a, 'admin'); return respU(await moduloMetaFora(body)); }
     if (modulo === 'diagnosticoEntidades') { exigirPapel(a, 'admin'); return respU(await diagnosticoEntidades(body)); }
     if (modulo === 'lojaEditar') { exigirPapel(a, 'admin'); return respU(await moduloLojaEditar(body)); }
     if (modulo === 'compatibilidade') { equipe(); return respU(await moduloCompatibilidade(Deno.env.get('VAREJONLINE_API_BASE')!, await getLojasTokens(), body)); }

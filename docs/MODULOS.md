@@ -328,3 +328,10 @@ Link "Demonstração" no canto do usuário (só administrador). Escolhe uma loja
 - A peça zerou porque o estoque encalhado finalmente vendeu. Não vale recomprar.
 - As peças que ficaram fora aparecem em "Fora do pedido", com o motivo de cada uma. Para incluir mesmo assim, marque "Incluir peças que ficaram mais de 120 dias paradas".
 - Constantes: `ENCALHE_DIAS = 120` e `ENCALHE_MAX_PECAS = 2`, em sss-compras.
+
+## Vendas que não contam na meta (14/12/2026)
+
+Em **Metas da rede** (só administrador) a franqueadora indica, por loja, vendedores cuja venda não entra na meta — ex.: Márcia, de Rio Preto, que vende atacado. O nome é procurado entre os vendedores (representantes) da loja na VarejOnline; a tela mostra quem foi reconhecido.
+- Saem do **Início** (faturado do mês, % da meta, projeção, meta do dia, ontem/hoje), da barra **Faturamento vs Meta** do Financeiro e da **Central de Decisão** (projeção e ritmo).
+- Continuam no faturamento do DRE, no Comparativo e na Equipe. As telas de meta mostram a nota "Não contam na meta: R$ …".
+- Configuração em `painel_cache` (`meta_excluir_vendedores`); código em `supabase/functions/_shared/fora_da_meta.ts`.
