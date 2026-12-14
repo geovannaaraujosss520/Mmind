@@ -4235,7 +4235,7 @@ Deno.serve(async (req) => {
   let a: Acesso;
   try { a = await obterAcesso(req); } catch (e) { if (e instanceof ErroAcesso) return respostaErroAcesso(e, cors); throw e; }
   // franqueado/colaborador não veem erro técnico (token, CNPJ, VarejOnline): só o aviso de falar com a franqueadora
-  const respU = (o: unknown, s = 200) => respBase(a.todas ? o : mascararErrosConfig(o), s);
+  const resp = (o: unknown, s = 200) => respBase(a.todas ? o : mascararErrosConfig(o), s);
   if (req.method === 'GET') return respU({ ok: true });
   try {
     const body = await req.json().catch(() => ({}));
