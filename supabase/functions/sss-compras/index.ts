@@ -547,49 +547,6 @@ async function moduloFornecedores(body: any, a: Acesso) {
     return { loja, mes, ...dados };
   }
 
-  // TEMPORÁRIO (análise avulsa, fora do app): entradas e saídas de uma loja por produto e dia, num trecho de até 31 dias.
-  if (acao === 'movimentosLoja') {
-    if (a?.papel !== 'admin') throw new ErroAcesso('Só para administrador.', 403);
-    const loja = String(body.loja ?? '');
-    const tokens = await getLojasTokens();
-    if (!tokens[loja]) throw new Error('Loja inválida.');
-    if (!isoOk(body.de) || !isoOk(body.ate)) throw new Error('Informe de e ate.');
-    const ini = new Date(body.de + 'T12:00:00Z'), fim = new Date(body.ate + 'T12:00:00Z');
-    if ((fim.getTime() - ini.getTime()) / 86400_000 > 31) throw new Error('Trecho de até 31 dias.');
-    const prod: Record<string, any[]> = {}, S = new Map<string, number>(), E = new Map<string, number>(); const tipos: Record<string, number> = {};
-    const reg = (pr: any) => { const k = String(pr.id); if (!prod[k]) prod[k] = [pr.descricao ?? '', pr.codigoSistema ?? null, pr.codigoInterno ?? null]; return k; };
-    const parte = body.parte === 'entradas' ? 'entradas' : body.parte === 'saidas' ? 'saidas' : 'ambas';
-    if (parte !== 'entradas') await buscarSaidasParalelo(Deno.env.get('VAREJONLINE_API_BASE')!, tokens[loja], ini, fim, (sd) => {
-      if (!ehVenda(sd)) return; const d = diaDaVenda(sd); if (!d) return;
-      for (const it of sd.mercadorias ?? []) { if (!it.produto) continue; const k = reg(it.produto) + '|' + d; S.set(k, (S.get(k) ?? 0) + Number(it.quantidade ?? 0)); }
-    });
-    let erroEntradas: string | null = null, amostra: any = null;
-    if (parte !== 'saidas') try {
-      const apiB = Deno.env.get('VAREJONLINE_API_BASE')!;
-      const cab: any[] = [];
-      await fetchAllPages(`${apiB}/entradas?desde=${fmtBR(ini)}&ate=${fmtBR(fim)}`, tokens[loja], (pg) => {
-        for (const en of pg) {
-          if (en?.cancelado) continue;
-          const t = String(en?.tipoEntrada ?? '?'); tipos[t] = (tipos[t] ?? 0) + 1;
-          if (/DEVOLU/.test(t)) continue;
-          cab.push(en);
-        }
-      });
-      for (const en of cab) {
-        const t = String(en.tipoEntrada ?? '?'); const d = diaDaVenda(en); if (!d) continue;
-        const itens = Array.isArray(en.itensDisponiveis) ? en.itensDisponiveis : (en.mercadorias ?? en.itens ?? []);
-        if (!amostra && itens[0]) amostra = { item: JSON.stringify(itens[0]).slice(0, 500), indisp: Array.isArray(en.itensIndisponiveis) ? en.itensIndisponiveis.length : String(en.itensIndisponiveis) };
-        for (const it of itens) {
-          const pr = it.produto ?? it.mercadoria ?? (it.idProduto != null ? { id: it.idProduto, descricao: it.descricao, codigoSistema: it.codigoSistema } : null);
-          if (!pr?.id) continue;
-          const kk = reg(pr) + '|' + d + '|' + t; E.set(kk, (E.get(kk) ?? 0) + Number(it.quantidade ?? 0));
-        }
-      }
-    } catch (e) { erroEntradas = e instanceof Error ? e.message : String(e); }
-    return { loja, de: body.de, ate: body.ate, produtos: prod, tipos, amostra, erroEntradas,
-      s: [...S].map(([k, q]) => { const [id, d] = k.split('|'); return [id, d, r2(q)]; }),
-      e: [...E].map(([k, q]) => { const [id, d, t] = k.split('|'); return [id, d, r2(q), t]; }) };
-  }
   if (acao === 'vendasLoja') {
     const loja = String(body.loja ?? '');
     const tokens = await getLojasTokens();
