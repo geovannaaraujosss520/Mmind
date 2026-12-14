@@ -30,6 +30,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { mascararErrosConfig } from "../_shared/erros_config.ts";
 import { saidasComCache, saldosComCache, registrarLojas, lojaDaChave, prepararChamada, reiniciarMedicao, resumoMedicao } from "../_shared/vendas_cache.ts";
 
 
@@ -1148,6 +1149,8 @@ serve(async (req) => {
     if (e instanceof ErroAcesso) return respostaErroAcesso(e, corsHeaders);
     throw e;
   }
+  // franqueado/colaborador não veem erro técnico (token, CNPJ, VarejOnline): só o aviso de falar com a franqueadora
+  const M = <T,>(o: T): T => (acesso.todas ? o : mascararErrosConfig(o));
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
   const apiBase = Deno.env.get("VAREJONLINE_API_BASE")!;
@@ -1160,7 +1163,7 @@ serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     } catch (err) {
-      return new Response(JSON.stringify({ error: semToken(err) }), {
+      return new Response(JSON.stringify(M({ error: semToken(err) })), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -1239,12 +1242,12 @@ serve(async (req) => {
         });
     }
 
-    return new Response(JSON.stringify(resultado && typeof resultado === "object" && !Array.isArray(resultado) ? { ...resultado, _desempenho: resumoMedicao() } : resultado), {
+    return new Response(JSON.stringify(M(resultado && typeof resultado === "object" && !Array.isArray(resultado) ? { ...resultado, _desempenho: resumoMedicao() } : resultado)), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   } catch (err) {
     if (err instanceof ErroAcesso) return respostaErroAcesso(err, corsHeaders);
-    return new Response(JSON.stringify({ error: semToken(err) }), {
+    return new Response(JSON.stringify(M({ error: semToken(err) })), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
