@@ -2076,7 +2076,7 @@ function conteudoOndeMoram(loja, meses) {
     d.semEndereco ? `${fmtNum(d.semEndereco)} clientes estão sem endereço no cadastro — completar o cadastro no caixa melhora esta análise.` : '',
     d.comCepDaLoja ? `<strong>${fmtNum(d.comCepDaLoja)} clientes estão cadastrados com o endereço da própria loja</strong> (atalho no caixa) e ficaram fora — vale orientar a equipe a pedir o CEP do cliente.` : '',
     !D?.dentro && M?.clientes ? 'Dentro da cidade da loja, o serviço de mapas não tem a posição exata da maioria dos CEPs: por isso a análise ali é por bairro, não em km.' : '',
-    d.loja?.estimado ? 'O endereço da loja não foi encontrado pelo CNPJ: o centro do mapa é o da cidade com mais clientes. Confira o CNPJ em Lojas.' : '',
+    d.loja?.estimado ? (['admin', 'equipe'].includes(_papelAtual) ? 'O endereço da loja não foi encontrado pelo CNPJ: o centro do mapa é o da cidade com mais clientes. Confira o CNPJ em Lojas.' : 'O centro do mapa é o da cidade com mais clientes.') : '',
     d.tabelaCepOk === false || d.tabelaCadastroOk === false ? 'Falta criar no Supabase a tabela de CEPs ou de cadastros: sem ela, tudo é lido de novo a cada consulta.' : '',
   ].filter(Boolean);
   const linhasRaio = D ? [{ faixa: 'na cidade da loja', clientes: M.clientes, faturamento: M.faturamento }, ...D.foraFaixas] : [];

@@ -3,6 +3,7 @@
 // Secrets: VAREJONLINE_API_BASE, APP_PASSCODE, PEDIDOS_API_KEY, ALLOWED_ORIGIN (opcional), LIMITE_PEDIDO_SEM_CONFIRMACAO (opcional, em R$).
 // Tabelas: lojas_config, pedidos_vinculos, pedidos_sugeridos.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { mascararErrosConfig } from '../_shared/erros_config.ts';
 import { saidasComCache, saldosComCache, registrarLojas, lojaDaChave, prepararChamada, abrirChave, reiniciarMedicao, resumoMedicao, medicao, diaDaVenda } from '../_shared/vendas_cache.ts';
 
 
@@ -121,7 +122,8 @@ function exigirLoja(a: Acesso, loja: unknown) { if (!a.todas && !a.lojas.include
 const respostaErroAcesso = (e: ErroAcesso, headers: Record<string, string>) => new Response(JSON.stringify({ error: e.message, acesso: e.status === 401 ? 'login' : 'negado' }), { status: e.status, headers: { ...headers, 'Content-Type': 'application/json' } });
 
 // Toda resposta de sucesso leva _desempenho (tempo total, VarejOnline, cache de vendas, Central) para o diagnostico do painel.
-const resp = (o: unknown, s = 200) => new Response(JSON.stringify(o && typeof o === 'object' && !Array.isArray(o) && s < 400 ? { ...(o as any), _desempenho: resumoMedicao() } : o), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
+const resp = (o: unknown, s = 200) => respBase(o, s);
+const respBase = (o: unknown, s = 200) => new Response(JSON.stringify(o && typeof o === 'object' && !Array.isArray(o) && s < 400 ? { ...(o as any), _desempenho: resumoMedicao() } : o), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
 const sb = () => createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 const clienteAcesso = sb;
 
@@ -4182,6 +4184,8 @@ Deno.serve(async (req) => {
   }
   let a: Acesso;
   try { a = await obterAcesso(req); } catch (e) { if (e instanceof ErroAcesso) return respostaErroAcesso(e, cors); throw e; }
+  // franqueado/colaborador não veem erro técnico (token, CNPJ, VarejOnline): só o aviso de falar com a franqueadora
+  const resp = (o: unknown, s = 200) => respBase(a.todas ? o : mascararErrosConfig(o), s);
   if (req.method === 'GET') return resp({ ok: true });
   try {
     const body = await req.json().catch(() => ({}));
