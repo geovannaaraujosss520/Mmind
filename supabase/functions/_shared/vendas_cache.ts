@@ -227,27 +227,37 @@ export function abrirChave(chave: string): { token: string; loja: string | null 
 }
 
 const cacheEntidades = new Map<string, { t: number; p: Promise<string[]> }>();
-async function jsonVarejo(url: string): Promise<any[]> {
-  const r = await fetch(url, { signal: AbortSignal.timeout(30000) });
-  if (!r.ok) throw new Error(String(r.status));
-  const j = await r.json();
-  return Array.isArray(j) ? j : (j.items ?? j.dados ?? []);
+// Os ids das entidades de um CNPJ praticamente não mudam: ficam guardados em painel_cache ('entidades:<cnpj>').
+// Assim uma VarejOnline lenta (timeout) não derruba a loja: usa o que já foi achado antes.
+let bancoEntidades: (() => any) | null = null;
+export function usarBancoEntidades(sb: () => any) { bancoEntidades = sb; }
+async function lerEntidadesSalvas(cnpj: string): Promise<{ ids: string[]; quando: number } | null> {
+  if (!bancoEntidades) return null;
+  try {
+    const { data } = await bancoEntidades().from('painel_cache').select('dados, atualizado_em').eq('chave', `entidades:${cnpj}`).maybeSingle();
+    const ids = Array.isArray(data?.dados) ? data.dados.map(String) : [];
+    return ids.length ? { ids, quando: Date.parse(data.atualizado_em) || 0 } : null;
+  } catch (_) { return null; }
+}
+async function salvarEntidades(cnpj: string, ids: string[]) {
+  if (!bancoEntidades || !ids.length) return;
+  try { await bancoEntidades().from('painel_cache').upsert({ chave: `entidades:${cnpj}`, dados: ids, atualizado_em: new Date().toISOString() }, { onConflict: 'chave' }); } catch (_) { /* sem a tabela */ }
+}
+async function jsonVarejo(url: string, ms = 45000): Promise<any[]> {
+  let ultimo: unknown = null;
+  for (let tent = 0; tent < 2; tent++) { // VarejOnline às vezes demora: tenta de novo uma vez
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(ms) });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = await r.json();
+      return Array.isArray(j) ? j : (j.items ?? j.dados ?? []);
+    } catch (e) { ultimo = e; }
+  }
+  throw ultimo;
 }
 async function descobrirEntidades(apiBase: string, token: string, cnpj: string): Promise<string[]> {
   const ids = new Set<string>();
-  // 1) Pelas vendas recentes: cada venda traz entidade { id, documento } — é o CNPJ da própria unidade.
-  try {
-    const hoje = new Date(Date.now() - 3 * 3600_000), de = new Date(hoje.getTime() - 45 * 86400_000);
-    const f = (d: Date) => d.toISOString().slice(0, 10).split('-').reverse().join('-');
-    for (let inicio = 0, n = 0; n < 12; n++) {
-      const pg = await jsonVarejo(`${apiBase}/saidas?desde=${f(de)}&ate=${f(hoje)}&inicio=${inicio}&quantidade=300&token=${token}`);
-      for (const sd of pg) if (sd?.entidade?.id != null && soDig(sd.entidade.documento) === cnpj) ids.add(String(sd.entidade.id));
-      if (ids.size || pg.length < 300) break;
-      inicio += pg.length;
-    }
-  } catch (_) { /* tenta pelas empresas */ }
-  if (ids.size) return [...ids];
-  // 2) Pelo cadastro de empresas (cada empresa tem CNPJ e a lista das suas entidades).
+  // 1) Pelo cadastro de empresas (cada empresa tem CNPJ e a lista das suas entidades): resposta pequena e rápida.
   try {
     for (let inicio = 0, n = 0; n < 10; n++) {
       const pg = await jsonVarejo(`${apiBase}/empresas?inicio=${inicio}&quantidade=100&token=${token}`);
@@ -258,7 +268,19 @@ async function descobrirEntidades(apiBase: string, token: string, cnpj: string):
       if (ids.size || pg.length < 100) break;
       inicio += pg.length;
     }
-  } catch (_) { /* sem acesso a empresas */ }
+  } catch (_) { /* sem acesso a empresas: tenta pelas vendas */ }
+  if (ids.size) return [...ids];
+  // 2) Pelas vendas recentes: cada venda traz entidade { id, documento } — é o CNPJ da própria unidade.
+  try {
+    const hoje = new Date(Date.now() - 3 * 3600_000), de = new Date(hoje.getTime() - 45 * 86400_000);
+    const f = (d: Date) => d.toISOString().slice(0, 10).split('-').reverse().join('-');
+    for (let inicio = 0, n = 0; n < 20; n++) {
+      const pg = await jsonVarejo(`${apiBase}/saidas?desde=${f(de)}&ate=${f(hoje)}&inicio=${inicio}&quantidade=100&token=${token}`);
+      for (const sd of pg) if (sd?.entidade?.id != null && soDig(sd.entidade.documento) === cnpj) ids.add(String(sd.entidade.id));
+      if (ids.size || pg.length < 100) break;
+      inicio += pg.length;
+    }
+  } catch (_) { /* VarejOnline fora/lenta */ }
   return [...ids];
 }
 export async function entidadesDaLoja(apiBase: string, token: string, loja: string): Promise<string[]> {
@@ -266,10 +288,14 @@ export async function entidadesDaLoja(apiBase: string, token: string, loja: stri
   if (cnpj.length !== 14) throw new Error(`A loja ${loja} usa o mesmo token da VarejOnline de outra unidade. Cadastre o CNPJ dela em Lojas para separar os números de cada unidade.`);
   const k = `${token}|${cnpj}`, c = cacheEntidades.get(k);
   if (c && Date.now() - c.t < 6 * 3600_000) return c.p;
-  const p = descobrirEntidades(apiBase, token, cnpj).then((ids) => {
-    if (!ids.length) { cacheEntidades.delete(k); throw new Error(`A loja ${loja} usa o mesmo token de outra unidade e o CNPJ ${cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')} não foi encontrado nessa conta da VarejOnline. Confira o CNPJ da loja em Lojas.`); }
-    return ids;
-  });
+  const p = (async () => {
+    const salvo = await lerEntidadesSalvas(cnpj);
+    if (salvo && Date.now() - salvo.quando < 7 * 86400_000) return salvo.ids; // achado há menos de 7 dias
+    const ids = await descobrirEntidades(apiBase, token, cnpj);
+    if (ids.length) { await salvarEntidades(cnpj, ids); return ids; }
+    if (salvo) return salvo.ids; // VarejOnline não respondeu: fica com o último achado
+    throw new Error(`A loja ${loja} usa o mesmo token de outra unidade e o CNPJ ${cnpj.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')} não foi encontrado nessa conta da VarejOnline (ou ela não respondeu a tempo). Confira o CNPJ da loja em Lojas.`);
+  })();
   p.catch(() => cacheEntidades.delete(k));
   cacheEntidades.set(k, { t: Date.now(), p });
   return p;

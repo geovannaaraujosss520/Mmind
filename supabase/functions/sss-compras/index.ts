@@ -4,7 +4,7 @@
 // Tabelas: lojas_config, pedidos_vinculos, pedidos_sugeridos.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { mascararErrosConfig } from '../_shared/erros_config.ts';
-import { saidasComCache, saldosComCache, registrarLojas, lojaDaChave, prepararChamada, abrirChave, reiniciarMedicao, resumoMedicao, medicao, diaDaVenda } from '../_shared/vendas_cache.ts';
+import { saidasComCache, saldosComCache, registrarLojas, usarBancoEntidades, lojaDaChave, prepararChamada, abrirChave, reiniciarMedicao, resumoMedicao, medicao, diaDaVenda } from '../_shared/vendas_cache.ts';
 
 
 // ALLOWED_ORIGIN aceita varios enderecos separados por virgula (ex.: GitHub Pages + servidor Node).
@@ -206,6 +206,7 @@ async function buscarSaidasParalelo(apiBase: string, token: string, dIni: Date, 
 async function getLojasTokens(): Promise<Record<string, string>> {
   const { data, error } = await sb().from('lojas_config').select('nome, token, cnpj').eq('ativo', true);
   if (error) throw new Error(`Erro ao ler lojas_config: ${error.message}`);
+  usarBancoEntidades(sb);
   return registrarLojas(data ?? []);
 }
 
