@@ -575,23 +575,16 @@ async function moduloFornecedores(body: any, a: Acesso) {
           cab.push(en);
         }
       });
-      const { token: tk } = await prepararChamada(`${apiB}/entradas`, tokens[loja]);
-      let k = 0;
-      await Promise.all(Array.from({ length: 4 }, async () => {
-        while (k < cab.length) {
-          const en = cab[k++]; const t = String(en.tipoEntrada ?? '?');
-          const d = diaDaVenda(en); if (!d) continue;
-          let det: any = null;
-          for (let tent = 0; tent < 2 && !det; tent++) {
-            try { const r = await fetch(`${apiB}/entradas/${en.id}?token=${tk}`, { signal: AbortSignal.timeout(30000) }); if (r.ok) det = await r.json(); } catch (_) { /* tenta de novo */ }
-          }
-          if (Array.isArray(det)) det = det[0];
-          if (!det) { erroEntradas = 'detalhe de entrada sem resposta'; continue; }
-          const itens = det.mercadorias ?? det.itens ?? det.produtos ?? det.itensEntrada ?? [];
-          if (!amostra) amostra = { campos: Object.keys(det).join(','), item: itens[0] ? JSON.stringify(itens[0]).slice(0, 400) : null };
-          for (const it of itens) { const pr = it.produto ?? it.mercadoria; if (!pr?.id) continue; const kk = reg(pr) + '|' + d + '|' + t; E.set(kk, (E.get(kk) ?? 0) + Number(it.quantidade ?? 0)); }
+      for (const en of cab) {
+        const t = String(en.tipoEntrada ?? '?'); const d = diaDaVenda(en); if (!d) continue;
+        const itens = Array.isArray(en.itensDisponiveis) ? en.itensDisponiveis : (en.mercadorias ?? en.itens ?? []);
+        if (!amostra && itens[0]) amostra = { item: JSON.stringify(itens[0]).slice(0, 500), indisp: Array.isArray(en.itensIndisponiveis) ? en.itensIndisponiveis.length : String(en.itensIndisponiveis) };
+        for (const it of itens) {
+          const pr = it.produto ?? it.mercadoria ?? (it.idProduto != null ? { id: it.idProduto, descricao: it.descricao, codigoSistema: it.codigoSistema } : null);
+          if (!pr?.id) continue;
+          const kk = reg(pr) + '|' + d + '|' + t; E.set(kk, (E.get(kk) ?? 0) + Number(it.quantidade ?? 0));
         }
-      }));
+      }
     } catch (e) { erroEntradas = e instanceof Error ? e.message : String(e); }
     return { loja, de: body.de, ate: body.ate, produtos: prod, tipos, amostra, erroEntradas,
       s: [...S].map(([k, q]) => { const [id, d] = k.split('|'); return [id, d, r2(q)]; }),
