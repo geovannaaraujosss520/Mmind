@@ -335,3 +335,8 @@ Em **Metas da rede** (só administrador) a franqueadora indica, por loja, vended
 - Saem do **Início** (faturado do mês, % da meta, projeção, meta do dia, ontem/hoje), da barra **Faturamento vs Meta** do Financeiro e da **Central de Decisão** (projeção e ritmo).
 - Continuam no faturamento do DRE, no Comparativo e na Equipe. As telas de meta mostram a nota "Não contam na meta: R$ …".
 - Configuração em `painel_cache` (`meta_excluir_vendedores`); código em `supabase/functions/_shared/fora_da_meta.ts`.
+
+## Faturamento sem desconto (15/12/2026)
+
+Na VarejOnline o `valorTotal` do item é o valor **antes** do desconto. Até 15/12 o painel somava esse valor como faturamento — em Rio Preto (muito desconto de atacado) o mês aparecia com R$ 216,8 mil quando o "Vlr. faturado" da VarejOnline era R$ 173,9 mil.
+Agora `saidasComCache` entrega cada item com `valorTotal` = bruto − desconto + acréscimo (o `valorLiquido` da venda) e `valorBruto` = o de antes. Vale para Início, metas, Comparativo, Financeiro (DRE ganhou a linha "(-) Descontos"), Clientes, Equipe e Fornecedores. O cache continua guardando o valor como veio da VarejOnline.

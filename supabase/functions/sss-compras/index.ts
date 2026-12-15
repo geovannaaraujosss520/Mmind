@@ -4302,25 +4302,6 @@ Deno.serve(async (req) => {
       return respU(await moduloFornecedores(body, a));
     }
     if (modulo === 'metaFora') { exigirPapel(a, 'admin'); return respU(await moduloMetaFora(body)); }
-    if (modulo === 'diagnosticoValores') { // TEMPORÁRIO: conferir se valorTotal do item vem antes ou depois do desconto
-      exigirPapel(a, 'admin');
-      const tokens = await getLojasTokens(); const loja = String(body.loja ?? ''); if (!tokens[loja]) throw new Error('Loja invalida.');
-      const dia = new Date(String(body.dia ?? '') + 'T12:00:00Z'); if (isNaN(dia.getTime())) throw new Error('dia');
-      const { token } = abrirChave(tokens[loja]); const apiB = Deno.env.get('VAREJONLINE_API_BASE')!;
-      const r = await fetch(`${apiB}/saidas?desde=${fmtBR(dia)}&ate=${fmtBR(dia)}&inicio=0&quantidade=200&token=${token}`, { signal: AbortSignal.timeout(45000) });
-      const j: any = await r.json(); const pg = Array.isArray(j) ? j : (j.items ?? j.dados ?? []);
-      let cab = 0, itens = 0, desc = 0, n = 0; const camposCab = new Set<string>(), camposIt = new Set<string>(); let ex: any = null;
-      for (const sd of pg) {
-        if (!ehVenda(sd)) continue; n++;
-        Object.keys(sd).forEach((k) => camposCab.add(k));
-        cab += Number(sd.valorTotal ?? 0);
-        let si = 0, sdsc = 0;
-        for (const it of sd.mercadorias ?? []) { Object.keys(it).forEach((k) => camposIt.add(k)); si += Number(it.valorTotal ?? 0); sdsc += Number(it.valorTotalDesconto ?? it.valorDescontoItem ?? 0); }
-        itens += si; desc += sdsc;
-        if (!ex && sdsc > 0) ex = { cab: Object.fromEntries(Object.entries(sd).filter(([k, v]) => typeof v !== 'object')), itens: (sd.mercadorias ?? []).slice(0, 3).map((it: any) => Object.fromEntries(Object.entries(it).filter(([k, v]) => typeof v !== 'object'))) };
-      }
-      return respU({ loja, vendas: n, somaCabecalho: r2(cab), somaItens: r2(itens), somaDescItens: r2(desc), camposCab: [...camposCab], camposItem: [...camposIt], exemplo: ex });
-    }
     if (modulo === 'diagnosticoEntidades') { exigirPapel(a, 'admin'); return respU(await diagnosticoEntidades(body)); }
     if (modulo === 'lojaEditar') { exigirPapel(a, 'admin'); return respU(await moduloLojaEditar(body)); }
     if (modulo === 'compatibilidade') { equipe(); return respU(await moduloCompatibilidade(Deno.env.get('VAREJONLINE_API_BASE')!, await getLojasTokens(), body)); }
