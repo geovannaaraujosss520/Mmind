@@ -607,6 +607,7 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
 
     // Receita bruta e CMV, a partir das saídas (competência = data da própria venda).
     let receitaBruta = 0;
+    let descontos = 0; // valorTotal do item já vem líquido (ver comValorLiquido); a diferença para valorBruto é o desconto
     let receitaForaDaMeta = 0; // vendedores fora da meta (ex.: atacado) — ver _shared/fora_da_meta.ts
     let cmv = 0;
     const fm = await idsForaDaMeta(getSupabaseAdmin, nomeLoja, () => fetchAllPages(`${apiBase}/representantes`, token));
@@ -621,7 +622,8 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
         }
         receitaForaDaMeta += valorForaDaMeta(saida, fm.ids);
         for (const item of saida.mercadorias ?? []) {
-          receitaBruta += Number(item.valorTotal ?? 0);
+          const liq = Number(item.valorTotal ?? 0), bru = Number(item.valorBruto ?? liq);
+          receitaBruta += bru; descontos += bru - liq;
           cmv += Number(item.valorCusto ?? 0);
         }
       });
@@ -653,7 +655,7 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
       totalDevolucoes += Number(dev.valor ?? dev.valorTotal ?? 0);
     }
 
-    const receitaLiquida = receitaBruta - totalDevolucoes;
+    const receitaLiquida = receitaBruta - descontos - totalDevolucoes;
     const lucroBruto = receitaLiquida - cmv;
 
     // Despesas operacionais, agrupadas por categoria — filtradas pela data de competência da
@@ -711,6 +713,7 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
       dre: {
         receitaBruta: Number(receitaBruta.toFixed(2)),
         receitaForaDaMeta: Number(receitaForaDaMeta.toFixed(2)), vendedoresForaDaMeta: fm.nomes,
+        descontos: Number(descontos.toFixed(2)), receitaFaturada: Number((receitaBruta - descontos).toFixed(2)),
         devolucoes: Number(totalDevolucoes.toFixed(2)),
         receitaLiquida: Number(receitaLiquida.toFixed(2)),
         cmv: Number(cmv.toFixed(2)),
@@ -739,6 +742,7 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
     redeConsolidado: {
       receitaBruta: somaValida("receitaBruta"),
       receitaForaDaMeta: somaValida("receitaForaDaMeta"),
+      descontos: somaValida("descontos"), receitaFaturada: somaValida("receitaFaturada"),
       devolucoes: somaValida("devolucoes"),
       receitaLiquida: somaValida("receitaLiquida"),
       cmv: somaValida("cmv"),
