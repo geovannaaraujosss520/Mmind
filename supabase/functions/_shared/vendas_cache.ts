@@ -23,18 +23,18 @@ export function resumoMedicao() {
     cacheMs: m.cache.ms, diasDoCache: m.cache.diasDoCache, diasBaixados: m.cache.diasBaixados, diasAoVivo: m.cache.diasAoVivo, centralMs: m.centralMs };
 }
 
-// Na VarejOnline o valorTotal do item é o valor ANTES do desconto (preço × quantidade). O que a loja
-// faturou é valorTotal − desconto + acréscimo (= valorLiquido da venda; "Vlr. faturado" no relatório).
-// Todas as telas recebem o item já com valorTotal = líquido e valorBruto = o de antes do desconto.
+// Na VarejOnline o valorTotal do item é o valor ANTES do desconto (preço × quantidade) = venda bruta,
+// que é o faturamento mostrado nas telas e usado nas metas. Telas que falam de valor LÍQUIDO
+// (Comparativo, DRE) usam valorLiquido = valorTotal − desconto + acréscimo (o "Vlr. faturado" da VarejOnline).
 // Cópia (não altera o objeto original): o cache continua guardando o valor como veio da VarejOnline.
 export function comValorLiquido(sd: any) {
   const its = sd?.mercadorias;
-  if (!Array.isArray(its) || !its.length || its[0]?.valorBruto != null) return sd;
+  if (!Array.isArray(its) || !its.length || its[0]?.valorLiquido != null) return sd;
   return { ...sd, mercadorias: its.map((it: any) => {
     const bruto = Number(it.valorTotal ?? 0);
     const desc = Math.max(0, Number(it.valorTotalDesconto ?? it.valorDescontoItem ?? 0));
     const acr = Math.max(0, Number(it.valorTotalAcrescimo ?? 0));
-    return { ...it, valorBruto: bruto, valorTotal: Math.round((bruto - desc + acr) * 100) / 100 };
+    return { ...it, valorLiquido: Math.round((bruto - desc + acr) * 100) / 100 };
   }) };
 }
 

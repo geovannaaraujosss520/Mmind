@@ -607,7 +607,7 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
 
     // Receita bruta e CMV, a partir das saídas (competência = data da própria venda).
     let receitaBruta = 0;
-    let descontos = 0; // valorTotal do item já vem líquido (ver comValorLiquido); a diferença para valorBruto é o desconto
+    let descontos = 0; // valorTotal do item é o bruto; valorLiquido (ver comValorLiquido) já sem o desconto
     let receitaForaDaMeta = 0; // vendedores fora da meta (ex.: atacado) — ver _shared/fora_da_meta.ts
     let cmv = 0;
     const fm = await idsForaDaMeta(getSupabaseAdmin, nomeLoja, () => fetchAllPages(`${apiBase}/representantes`, token));
@@ -622,7 +622,7 @@ async function moduloFinanceiro(apiBase: string, lojasTokens: Record<string, str
         }
         receitaForaDaMeta += valorForaDaMeta(saida, fm.ids);
         for (const item of saida.mercadorias ?? []) {
-          const liq = Number(item.valorTotal ?? 0), bru = Number(item.valorBruto ?? liq);
+          const bru = Number(item.valorTotal ?? 0), liq = Number(item.valorLiquido ?? bru);
           receitaBruta += bru; descontos += bru - liq;
           cmv += Number(item.valorCusto ?? 0);
         }
