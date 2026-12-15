@@ -2999,7 +2999,8 @@ async function moduloComparativo(body: any, a: Acesso) {
             if (!ehVenda(sd)) return;
             const d = diaDaVenda(sd); if (!d || d < deIso || d > ateIso) return;
             let f = 0, q = 0, ds = 0;
-            for (const it of sd.mercadorias ?? []) { f += Number(it.valorTotal ?? 0); q += Math.max(0, Number(it.quantidade ?? 0)); ds += Math.max(0, Number(it.valorTotalDesconto ?? it.valorDescontoItem ?? 0)); }
+            // f = cobrado (líquido do desconto); ds = bruto − cobrado → bruto = f + ds = venda bruta da VarejOnline
+            for (const it of sd.mercadorias ?? []) { const bru = Number(it.valorTotal ?? 0), liq = Number(it.valorLiquido ?? bru); f += liq; ds += bru - liq; q += Math.max(0, Number(it.quantidade ?? 0)); }
             if (q <= 0) return;
             const m = porDia[k]; const x = m.get(d) ?? novo(); x.fat += f; x.desc += ds; x.atend++; x.pecas += q; m.set(d, x);
             tot[k].fat += f; tot[k].desc += ds; tot[k].atend++; tot[k].pecas += q;
